@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>RAG מהיסוד</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700&family=Rubik:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column (~40rem) inside a 52rem frame. Each idea = short text + one visual "board".
+   Colors: teal = the thing being explained; amber = what to notice; green/orange = two meaning groups. */
+:root{
+  direction:rtl;
+  --bg:#F3F6F6; --surface:#FFFFFF; --surface-2:#E7EFF0; --ink:#12262B; --muted:#55696F; --line:#D2DDDF;
+  --accent:#0B7A85; --accent-ink:#FFFFFF; --accent-soft:#D6EDEF;
+  --mark:#C77A0A; --mark-soft:#FBEBC8;
+  --good:#1B8553; --good-soft:#D9F0E4; --bad:#BE3A34; --bad-soft:#F8DAD8;
+  --g0:#0B7A85; --g1:#C4672B; --g2:#5B7F2B; --g3:#7A4FA8;
+  --c1:#D6EDEF; --c2:#E1E7F7; --c3:#E4F1D6; --c4:#F5E3EE; --c5:#FBEBC8; --c6:#E8E4DB;
+  --font-body:"Heebo",system-ui,"Segoe UI",Arial,sans-serif;
+  --font-head:"Rubik","Heebo",system-ui,sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  --radius:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0C1A1E; --surface:#13262B; --surface-2:#1B3036; --ink:#E3EEF0; --muted:#97ADB2; --line:#28414A;
+    --accent:#53C2CC; --accent-ink:#06262A; --accent-soft:#14393D;
+    --mark:#E5A93A; --mark-soft:#4B3A14;
+    --good:#4FC58A; --good-soft:#143A29; --bad:#F0827C; --bad-soft:#47201E;
+    --g0:#53C2CC; --g1:#F0A04B; --g2:#9BC95B; --g3:#B993E6;
+    --c1:#14393D; --c2:#222B47; --c3:#25361B; --c4:#43243A; --c5:#473A17; --c6:#37332B;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0C1A1E; --surface:#13262B; --surface-2:#1B3036; --ink:#E3EEF0; --muted:#97ADB2; --line:#28414A;
+  --accent:#53C2CC; --accent-ink:#06262A; --accent-soft:#14393D;
+  --mark:#E5A93A; --mark-soft:#4B3A14;
+  --good:#4FC58A; --good-soft:#143A29; --bad:#F0827C; --bad-soft:#47201E;
+  --g0:#53C2CC; --g1:#F0A04B; --g2:#9BC95B; --g3:#B993E6;
+  --c1:#14393D; --c2:#222B47; --c3:#25361B; --c4:#43243A; --c5:#473A17; --c6:#37332B;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:1.0625rem;line-height:1.75;-webkit-text-size-adjust:100%}
+.wrap{max-width:52rem;margin-inline:auto;padding-block:1.5rem 5rem;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+a{color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.latin{font-family:var(--font-mono);direction:ltr;unicode-bidi:isolate;font-size:.92em}
+code{font-family:var(--font-mono);font-size:.88em;background:var(--surface-2);padding:.08em .35em;border-radius:5px;direction:ltr;unicode-bidi:isolate}
+
+.eyebrow{font-size:.85rem;letter-spacing:.08em;color:var(--accent);font-weight:700}
+h1{font-family:var(--font-head);font-weight:700;font-size:clamp(2.3rem,7vw,3.6rem);line-height:1.12;margin:.3rem 0 .8rem;text-wrap:balance}
+.lead{font-size:1.18rem;color:var(--muted);max-width:38rem;margin:0}
+h2{font-family:var(--font-head);font-weight:700;font-size:clamp(1.5rem,4.4vw,1.95rem);line-height:1.25;margin:0;text-wrap:balance}
+h3{font-family:var(--font-head);font-weight:500;font-size:1.22rem;line-height:1.35;margin:2rem 0 .3rem;text-wrap:balance}
+h4{font-family:var(--font-head);font-weight:500;font-size:1rem;margin:0 0 .3rem}
+p{margin:.75rem 0;max-width:40rem}
+ul,ol{max-width:40rem;padding-inline-start:1.3rem;margin:.75rem 0}
+li{margin:.35rem 0}
+
+/* journey strip */
+.journey{list-style:none;padding:0;margin:1.6rem 0 0;max-width:none;display:flex;flex-wrap:wrap;gap:.35rem;align-items:center}
+.journey li{margin:0;display:flex;align-items:center;gap:.35rem}
+.journey a{display:flex;flex-direction:column;align-items:center;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:.45rem .7rem;line-height:1.25;min-width:5.2rem;text-align:center}
+.journey a:hover{border-color:var(--accent)}
+.journey b{font-family:var(--font-mono);color:var(--accent);font-weight:500;font-size:.8rem}
+.journey span{font-size:.92rem;font-weight:500}
+.journey li:not(:last-child)::after{content:"\2190";color:var(--muted)}
+
+.chapter{margin-top:2rem}
+/* sticky chapter tabs */
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
+.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--bg);border-bottom:1px solid var(--line);margin:1.2rem calc(-1 * max(16px,env(safe-area-inset-left,0px))) 0;padding:.5rem max(16px,env(safe-area-inset-left,0px))}
+.tabs-in{display:flex;flex-wrap:wrap;gap:.35rem}
+@media (max-width:760px){.tabs-in{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding-bottom:.15rem}}
+.tabs a{flex:none;display:flex;align-items:center;gap:.4rem;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:.35rem .8rem;font-size:.92rem;font-weight:500;white-space:nowrap}
+.tabs a b{font-family:var(--font-mono);font-weight:500;color:var(--accent);font-size:.82rem}
+.tabs a:hover{border-color:var(--accent)}
+.tabs a[aria-current="page"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.tabs a[aria-current="page"] b{color:var(--accent-ink)}
+.chapter{scroll-margin-top:5rem}
+.ch-nav{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin-top:2.5rem;padding-top:1rem;border-top:1px solid var(--line)}
+.ch-nav a{text-decoration:none;border:1px solid var(--line);border-radius:var(--radius);padding:.55rem .9rem;background:var(--surface);color:var(--ink);font-weight:500;max-width:48%}
+.ch-nav a:hover{border-color:var(--accent)}
+.ch-nav a small{display:block;color:var(--muted);font-size:.8rem;font-weight:400}
+.ch-nav .next{margin-inline-start:auto;text-align:end}
+
+.ch-head{display:flex;align-items:center;gap:.8rem;margin-bottom:.4rem}
+.ch-num{font-family:var(--font-mono);color:var(--accent);font-weight:500;border:1px solid var(--accent);border-radius:999px;width:2.1rem;height:2.1rem;display:grid;place-items:center;flex:none;font-size:.95rem}
+.big-idea{font-size:1.15rem;font-weight:500;border-inline-start:4px solid var(--accent);padding:.2rem .9rem;margin:1rem 0;max-width:40rem}
+
+.board{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:1.1rem;margin-block:1.3rem}
+.board-title{font-size:.85rem;font-weight:700;color:var(--accent);margin-bottom:.7rem}
+.controls{display:flex;flex-wrap:wrap;gap:.45rem;margin:.6rem 0;align-items:center}
+.btn{font:inherit;font-size:.92rem;line-height:1.3;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:.38rem .9rem;cursor:pointer}
+.btn:hover{border-color:var(--accent)}
+.btn[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn:disabled{opacity:.45;cursor:default}
+.lbl{font-size:.9rem;color:var(--muted)}
+.say{font-size:1rem;font-weight:500;margin:.8rem 0 0;max-width:none}
+.small{font-size:.86rem;color:var(--muted);margin:.7rem 0 0;max-width:none}
+.note{background:var(--surface-2);border-radius:var(--radius);padding:.85rem 1.1rem;max-width:40rem;margin:1.1rem 0;font-size:.98rem}
+.note p{margin:.35rem 0}
+.status{border-radius:var(--radius);padding:.6rem .9rem;margin:.8rem 0 0;font-weight:500;font-size:.98rem;max-width:none}
+.status.ok{background:var(--good-soft)} .status.bad{background:var(--bad-soft)}
+
+/* tokens */
+.flow{display:flex;flex-wrap:wrap;gap:.35rem;align-items:flex-start}
+.wbox{display:inline-flex;flex-wrap:wrap;max-width:100%;gap:2px;padding:3px;border:1px dashed var(--muted);border-radius:9px}
+.tok{display:inline-flex;flex-direction:column;align-items:center;padding:.15rem .5rem;border-radius:7px;line-height:1.3;font-size:1.02rem;background:var(--c1);color:var(--ink);unicode-bidi:plaintext}
+.tok small{font-family:var(--font-mono);font-size:.68rem;color:var(--muted);direction:ltr}
+.tok .sp{color:var(--muted);font-weight:700}
+.tok.raw{background:var(--surface-2);color:var(--muted)}
+.tok.raw .tl{font-family:var(--font-mono);font-size:.7rem;direction:ltr}
+.tok.hl{outline:2px solid var(--mark);outline-offset:1px}
+.src-text{font-size:1.15rem;font-weight:500;margin:.4rem 0 .6rem}
+.count-pill{display:inline-block;background:var(--accent-soft);border-radius:99px;padding:.05rem .65rem;font-weight:700;font-size:.9rem;margin-inline-start:.4rem}
+.cut-row{display:grid;grid-template-columns:7.5rem minmax(0,1fr);gap:.7rem;align-items:center;margin:.55rem 0}
+.cut-row .lbl{line-height:1.3}
+
+/* dictionary table */
+.dict{display:grid;gap:3px;margin:.6rem 0}
+.drow{display:grid;grid-template-columns:5.5rem 6.5rem minmax(0,1fr);gap:.6rem;align-items:center;padding:.25rem .5rem;border-radius:8px;font-size:.92rem}
+.drow .id{font-family:var(--font-mono);direction:ltr;text-align:end}
+.drow .tk{font-weight:500;unicode-bidi:plaintext;overflow-wrap:anywhere}
+.drow.gap{color:var(--muted);text-align:center;display:block;padding:0}
+.drow.on{background:var(--accent-soft);outline:2px solid var(--accent)}
+.strip{display:flex;gap:2px;direction:ltr;min-width:0;height:18px}
+.strip i{flex:1;border-radius:2px;min-width:0}
+.dict-head{display:grid;grid-template-columns:5.5rem 6.5rem minmax(0,1fr);gap:.6rem;font-size:.8rem;font-weight:700;color:var(--muted);padding:0 .5rem}
+
+/* svg common */
+.viz{display:block;width:100%;height:auto;background:var(--surface-2);border-radius:12px}
+.viz text{font-family:var(--font-body);font-size:13px;fill:var(--ink);text-anchor:middle}
+.viz .muted{fill:var(--muted)}
+.viz .frame{fill:none;stroke:var(--line)}
+.viz .g0{fill:var(--g0)} .viz .g1{fill:var(--g1)} .viz .g2{fill:var(--g2)} .viz .g3{fill:var(--g3)}
+.viz circle.pt{stroke:var(--surface);stroke-width:2}
+.viz .axis{stroke:var(--muted);stroke-width:1.2}
+.viz .proj{stroke:var(--mark);stroke-width:1.5;stroke-dasharray:4 3}
+.viz .sel{stroke:var(--ink);stroke-width:3}
+.viz .q{fill:var(--mark);stroke:var(--surface);stroke-width:2}
+.viz .link{stroke:var(--mark);stroke-width:2;stroke-dasharray:5 3}
+.viz .arc{fill:none;stroke:var(--accent);stroke-linecap:round}
+.viz .arc-head{fill:var(--accent)}
+.viz .wbg{fill:var(--surface);stroke:var(--line)}
+.viz .wbg.on{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+.viz .move{stroke:var(--mark);stroke-width:2.5}
+.viz .old{fill:var(--surface);stroke:var(--accent);stroke-width:2.5;stroke-dasharray:3 2}
+.viz .new{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.viz .vec-a{stroke:var(--accent);stroke-width:4;stroke-linecap:round}
+.viz .vec-b{stroke:var(--mark);stroke-width:4;stroke-linecap:round}
+.viz .wedge{fill:var(--mark-soft);stroke:none}
+.twocol{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1rem;align-items:start}
+.twocol>*{min-width:0}
+
+/* three copies (QKV) */
+.copies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin:1rem 0}
+.copy{border-radius:var(--radius);padding:.7rem .8rem;border:1px solid var(--line);background:var(--surface);min-width:0}
+.copy h4{display:flex;align-items:center;gap:.45rem}
+.copy .dot{width:.9rem;height:.9rem;border-radius:50%;flex:none}
+.copy p{font-size:.93rem;margin:.3rem 0;line-height:1.55}
+.vs{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.7rem;margin:1rem 0}
+.vs .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem .95rem;min-width:0}
+.vs .card.hl{border-color:var(--accent);background:var(--accent-soft)}
+.vs ul{font-size:.94rem;padding-inline-start:1.1rem;margin:.3rem 0}
+
+/* paragraph mixing */
+.steps{display:flex;flex-wrap:wrap;gap:.35rem;margin:.2rem 0 .8rem;list-style:none;padding:0;max-width:none}
+.steps li{margin:0}
+.panel{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem;min-height:12rem}
+.panel-head{display:flex;align-items:baseline;gap:.6rem;flex-wrap:wrap;margin-bottom:.3rem}
+.panel-count{font-family:var(--font-head);font-weight:700;font-size:2rem;color:var(--accent);line-height:1}
+.panel-kind{font-weight:700}
+.bars{display:flex;gap:2px;height:84px;align-items:stretch;direction:rtl;margin-top:.6rem}
+.bars i{flex:1;border-radius:3px;min-width:2px;transition:background .5s}
+.onebar{height:84px;border-radius:8px;margin-top:.6rem;max-width:7rem;outline:3px solid var(--accent);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){.bars i{transition:none}}
+.ids{display:flex;flex-wrap:wrap;gap:.25rem;direction:ltr}
+.ids span{font-family:var(--font-mono);font-size:.78rem;background:var(--c5);border-radius:6px;padding:.05rem .35rem}
+
+/* rag */
+.pipe{display:grid;grid-template-columns:repeat(auto-fit,minmax(14.5rem,1fr));gap:.8rem;margin:1rem 0}
+.lane{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem .9rem;min-width:0}
+.lane ol{list-style:none;padding:0;margin:.3rem 0 0;max-width:none}
+.lane li{margin:0;font-size:.94rem}
+.lane .d{background:var(--surface-2);border-radius:8px;padding:.4rem .6rem}
+.lane .o{color:var(--muted);font-size:.85rem;padding:.25rem .6rem}
+.lane .o::before{content:"\2193  "}
+.hits{list-style:none;padding:0;margin:.7rem 0 0;display:grid;gap:.45rem;max-width:none}
+.hit{margin:0;border:1px solid var(--line);border-radius:var(--radius);padding:.55rem .75rem;background:var(--surface);font-size:.95rem;display:flex;gap:.6rem;align-items:baseline}
+.hit.sent{border-color:var(--accent);background:var(--accent-soft)}
+.hit .n{font-family:var(--font-mono);color:var(--muted);flex:none}
+.badge{display:inline-block;font-size:.74rem;font-weight:700;padding:.03rem .5rem;border-radius:99px;background:var(--accent);color:var(--accent-ink);margin-inline-start:.4rem;white-space:nowrap}
+.badge.ans{background:var(--mark-soft);color:var(--ink);border:1px solid var(--mark)}
+.gauge{height:14px;border-radius:99px;background:linear-gradient(to left,var(--good),var(--surface-2) 50%,var(--bad));position:relative;margin:.9rem 0 .3rem}
+.gauge i{position:absolute;top:-5px;width:4px;height:24px;background:var(--ink);border-radius:2px;transform:translateX(50%)}
+.gauge-l{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+
+/* cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.7rem;margin:1rem 0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem .95rem;min-width:0}
+.card p{margin:.3rem 0;font-size:.93rem;line-height:1.6}
+.card .fix{color:var(--muted)} .card .fix b{color:var(--good)}
+.yes h4::before{content:"\2713  ";color:var(--good)} .no h4::before{content:"\2717  ";color:var(--bad)}
+
+/* chunk lab */
+.chunk{border-radius:8px;padding:.5rem .75rem;margin:.4rem 0;font-size:.95rem;line-height:1.65}
+.chunk-h{font-size:.78rem;font-weight:700;color:var(--muted)}
+.chunk mark{background:var(--mark-soft);color:var(--ink);box-shadow:0 0 0 2px var(--mark-soft);border-radius:3px}
+
+/* funnel */
+.funnel{display:grid;gap:.4rem;margin:1rem 0;max-width:34rem}
+.funnel div{border-radius:10px;padding:.55rem .8rem;text-align:center;font-weight:500;margin-inline:auto}
+.funnel .f1{width:100%;background:var(--surface-2)} .funnel .f2{width:78%;background:var(--accent-soft)} .funnel .f3{width:56%;background:var(--accent);color:var(--accent-ink)} .funnel .f4{width:40%;background:var(--mark-soft)}
+
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .5rem;margin:1rem 0}
+.chain-item{display:flex;align-items:center;gap:.45rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.45rem .7rem;font-size:.95rem}
+.chain-item b{font-weight:500}
+.chain-op{font-size:.82rem;color:var(--muted);display:flex;align-items:center;gap:.35rem}
+.chain-op::before{content:"\2190";color:var(--accent);font-weight:700;font-size:1rem}
+.tag{font-size:.72rem;font-weight:700;border-radius:99px;padding:.03rem .55rem;flex:none;color:var(--ink)}
+.tag.text{background:var(--c1)} .tag.ids{background:var(--c5)} .tag.vec{background:var(--c3)}
+.num{font-family:var(--font-mono);direction:ltr;unicode-bidi:isolate}
+button.drow{font:inherit;color:inherit;text-align:start;background:transparent;border:0;width:100%;cursor:pointer}
+button.drow:hover{background:var(--surface-2)}
+.g-card{border:1px solid var(--line);border-radius:var(--radius);padding:.7rem;margin:.7rem 0;background:var(--bg)}
+.g-h{font-weight:700;margin-bottom:.4rem}
+.g-legend{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+.g-it{font-size:.85rem;border-radius:99px;padding:.1rem .6rem;border:1px solid var(--line);background:var(--surface)}
+.g-it.lv-הרבה{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.g-it.lv-בינוני{background:var(--accent-soft)}
+.g-it.lv-מעט{color:var(--muted)}
+.g-card .say{margin-top:.5rem}
+.mix{display:grid;gap:.35rem;max-width:30rem}
+.mix-row{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:.6rem;align-items:center}
+.mix-l{font-weight:500}
+.mix-l b{color:var(--accent)}
+.mix-v{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;direction:ltr}
+.mix-v i{font-style:normal;font-family:var(--font-mono);font-size:.85rem;text-align:center;padding:.3rem 0;border-radius:5px;background:color-mix(in srgb,var(--accent) calc(var(--v)*80%),var(--surface-2))}
+.mix-row.res .mix-v{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+.mix-op{font-size:1.2rem;font-weight:700;color:var(--muted);padding-inline-start:7.6rem}
+.three{counter-reset:none}
+.three li{margin:.6rem 0}
+.qv-grid{display:grid;grid-template-columns:4.2rem repeat(5,minmax(0,1fr));gap:4px;align-items:center;font-size:.92rem;text-align:center}
+.qv-grid .h{font-weight:700}
+.qv-grid .rl{font-weight:700;text-align:start}
+.qv-grid .sw{height:26px;border-radius:6px}
+.qv-grid .sw.dim{opacity:.25}
+.qv-bars{display:grid;gap:.35rem;margin-top:.5rem}
+.qv-bar{display:grid;grid-template-columns:4.5rem minmax(0,1fr) 3rem;gap:.6rem;align-items:center;font-size:.92rem}
+.qv-bar .tr{height:14px;background:var(--surface-2);border-radius:99px;overflow:hidden;direction:rtl}
+.qv-bar .tr i{display:block;height:100%;background:var(--accent);border-radius:99px}
+.qv-bar .pc{font-family:var(--font-mono);text-align:end}
+.qv-mix{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.5rem}
+.qv-mix .it{display:flex;flex-direction:column;align-items:center;font-size:.82rem;gap:.15rem}
+.qv-mix .sw{width:2.6rem;height:2.6rem;border-radius:8px}
+.qv-mix .op{color:var(--muted);font-weight:700}
+.qv-mix .res .sw{width:3.6rem;height:3.6rem;outline:3px solid var(--accent);outline-offset:3px}
+.viz .wpct{font-family:var(--font-mono);font-size:15px;font-weight:500;fill:var(--muted)}
+.viz .wpct.hi{fill:var(--accent);font-weight:700}
+.dirs{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.7rem;margin:.8rem 0}
+.dir{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.75rem .9rem;min-width:0}
+.dir p{margin:.3rem 0;font-size:.94rem}
+.dir .want{font-weight:500}
+.dir .want b{color:var(--accent)}
+.qk-cap{font-weight:700;font-size:.92rem;margin:.8rem 0 .3rem}
+.formula{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.8rem 1.1rem;margin:.9rem 0;font-family:var(--font-mono);font-size:1.08rem;text-align:left;max-width:30rem;overflow-x:auto}
+.formula .f-sub{font-size:.9rem;color:var(--muted);margin-top:.35rem}
+.cmath{margin-top:.9rem;display:grid;gap:.5rem}
+.cm-h{font-weight:700;font-size:.92rem}
+.cm-l{font-family:var(--font-mono);font-size:.9rem;direction:ltr;text-align:left;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.45rem .7rem;overflow-x:auto;white-space:nowrap}
+.cm-l b{color:var(--accent);font-weight:700}
+.viz .side-c{stroke:var(--muted);stroke-width:2;stroke-dasharray:5 4}
+.cmp{border-collapse:collapse;width:100%;font-size:.93rem;background:var(--surface)}
+.cmp th,.cmp td{padding:.5rem .7rem;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+.cmp th{background:var(--surface-2);white-space:nowrap}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);margin:1rem 0}
+.feat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.8rem}
+.feat-col{background:var(--bg);border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .7rem;min-width:0}
+.feat-col h4{font-size:.92rem}
+.fb{display:grid;grid-template-columns:5.2rem minmax(0,1fr);gap:.4rem;align-items:center;font-size:.82rem;margin:.25rem 0}
+.fb .tr{height:12px;background:var(--surface-2);border-radius:99px;overflow:hidden}
+.fb .tr i{display:block;height:100%;border-radius:99px}
+.cycle li{margin:.5rem 0}
+@media (max-width:640px){.feat{grid-template-columns:minmax(0,1fr)}}
+.fx-step{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:.7rem;padding:.8rem 0;border-top:1px solid var(--line)}
+.fx-step:first-of-type{border-top:0}
+.fx-n{width:2rem;height:2rem;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700;font-family:var(--font-mono)}
+.fx-b{min-width:0}
+.fx-b p{margin:.3rem 0 .5rem}
+.fx-b .tbl-wrap{margin:.5rem 0}
+.fx-sel{background:var(--accent-soft);border-radius:var(--radius);padding:.6rem .8rem;margin:.6rem 0}
+.num-t td.n{font-family:var(--font-mono);direction:ltr;text-align:center;white-space:nowrap;font-size:.86rem}
+.num-t th{text-align:center}
+.num-t th:first-child,.num-t td:first-child{text-align:start}
+.num-t tr.hl-row td{font-weight:700;outline:2px solid var(--accent);outline-offset:-2px}
+.heatmap td.n{text-align:center}
+.heatmap td.strong{color:var(--accent-ink);font-weight:700}
+.mats{display:flex;flex-wrap:wrap;gap:.7rem;margin:.4rem 0}
+.mat{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.5rem .7rem}
+.mat-h{font-size:.88rem;font-weight:700;margin-bottom:.35rem}
+.mat-g{display:grid;grid-template-columns:repeat(3,3rem);gap:.25rem;direction:ltr}
+.mat-g span{text-align:center;font-family:var(--font-mono);font-size:.9rem;background:var(--surface);border-radius:4px;padding:.15rem 0}
+.mat-g span.ch{background:transparent;font-family:var(--font-body);font-size:.72rem;color:var(--muted)}
+.mat-g.m35{grid-template-columns:auto repeat(3,3rem)}
+.mat-g span.rh{background:transparent;font-family:var(--font-body);font-size:.72rem;color:var(--muted);text-align:end;padding-inline-end:.3rem;white-space:nowrap}
+.cm-r{display:block;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.45rem .7rem;margin:.3rem 0;min-width:0}
+.cm-r .lab{display:block;font-size:.85rem;font-weight:500;color:var(--muted);margin-bottom:.15rem}
+.cm-r .eq{display:block;font-family:var(--font-mono);font-size:.9rem;direction:ltr;text-align:left;unicode-bidi:isolate;white-space:nowrap;overflow-x:auto;max-width:100%}
+.cm-r .eq.strong{color:var(--accent);font-weight:700}
+.mtx-wrap{display:grid;grid-template-columns:minmax(0,26rem) auto;gap:.2rem .8rem;align-items:start;margin-top:.6rem}
+.mtx-cols{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:2px;direction:ltr;font-size:.72rem;color:var(--muted);text-align:center;grid-column:1}
+.mtx{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1px 2px;direction:ltr;grid-column:1}
+.mtx i{height:7px;border-radius:1px}
+.mtx i.dim{opacity:.25}
+.mtx-side{grid-column:2;grid-row:2;font-size:.8rem;color:var(--muted);writing-mode:vertical-rl;align-self:center}
+.mtx-arrow{max-width:26rem;text-align:center;color:var(--muted);font-weight:500;margin:.5rem 0}
+.mtx-res{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:3px;direction:ltr;max-width:26rem;outline:3px solid var(--accent);outline-offset:4px;border-radius:6px}
+.mtx-cell{font:inherit;border:0;border-radius:5px;padding:.55rem 0;cursor:pointer;color:var(--ink)}
+.mtx-cell span{font-family:var(--font-mono);font-size:.78rem;font-weight:700}
+.mtx-cell.on{outline:2px solid var(--ink);outline-offset:1px}
+#pPanel .cm-r{max-width:34rem;margin-top:1rem}
+.viz .vec-dim{stroke:var(--muted);stroke-width:2.5;stroke-linecap:round;opacity:.55}
+.hit .cos{font-family:var(--font-mono);font-weight:700;color:var(--accent);flex:none;min-width:2.8rem;direction:ltr}
+.ch-step{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:.7rem;padding:.9rem 0 .2rem;border-top:1px solid var(--line);margin-top:.8rem}
+.ch-n{width:2rem;height:2rem;border-radius:50%;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700;font-family:var(--font-mono)}
+.ch-b{min-width:0}
+.doc{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;line-height:1.9;font-size:.97rem}
+.doc mark,.chunk mark,.prompt mark{background:var(--mark-soft);color:var(--ink);box-shadow:0 0 0 2px var(--mark-soft);border-radius:3px}
+.doc mark b,.chunk mark b,.prompt mark b{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:3px}
+.doc .hid{color:transparent;background:repeating-linear-gradient(135deg,var(--surface-2) 0 6px,var(--line) 6px 9px);border-radius:4px;-webkit-user-select:none;user-select:none}
+.cut{display:inline-block;color:var(--bad);font-weight:700;margin:0 .15rem;font-size:1.05rem}
+.chunk.picked{outline:3px solid var(--accent);outline-offset:2px}
+.chunk-h{display:flex;justify-content:space-between;gap:.5rem}
+.chunk-h .pk{color:var(--accent)}
+.prompt{background:var(--surface);border:1px dashed var(--muted);border-radius:8px;padding:.7rem .9rem;font-size:.95rem;line-height:1.8}
+.prompt .pl{display:block;font-size:.78rem;font-weight:700;color:var(--muted)}
+.scroll-x{overflow-x:auto;border-radius:12px}
+.viz.arcs{min-width:540px}
+details{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:.6rem .9rem;margin:.6rem 0}
+details summary{cursor:pointer;font-weight:500}
+details p{margin:.5rem 0 .2rem}
+footer{margin-top:4rem;padding-top:1.2rem;border-top:1px solid var(--line);font-size:.88rem;color:var(--muted);max-width:40rem}
+footer ul{padding-inline-start:1.1rem}
+
+@media (max-width:640px){
+  body{font-size:1rem}
+  .twocol,.copies{grid-template-columns:minmax(0,1fr)}
+  .drow,.dict-head{grid-template-columns:4.6rem 5rem minmax(0,1fr)}
+  .cut-row{grid-template-columns:minmax(0,1fr);gap:.2rem}
+  .journey li:not(:last-child)::after{display:none}
+}
+</style>
+</head>
+<body>
+
+
+<div class="wrap" dir="rtl" lang="he">
+
+<header>
+  <div class="eyebrow">שיעור</div>
+  <h1>RAG מהיסוד</h1>
+  <p class="lead">איך מודל שפה הופך טקסט לווקטורים שאפשר לחשב איתם, ואיך משתמשים בזה כדי שיענה על שאלות מתוך המסמכים שלכם. כל פרק בלשונית משלו, לפי הסדר.</p>
+</header>
+<nav class="tabs" id="tabs" aria-label="פרקי השיעור"><div class="tabs-in"><a href="#table" data-t="table"><b>1</b><span>הטבלה</span></a><a href="#tokens" data-t="tokens"><b>2</b><span>טוקנים</span></a><a href="#meaning" data-t="meaning"><b>3</b><span>משמעות</span></a><a href="#attention" data-t="attention"><b>4</b><span>אטנשן</span></a><a href="#paragraph" data-t="paragraph"><b>5</b><span>פסקה לווקטור</span></a><a href="#search" data-t="search"><b>6</b><span>חיפוש</span></a><a href="#when" data-t="when"><b>7</b><span>מתי RAG</span></a><a href="#chunks" data-t="chunks"><b>8</b><span>chunks</span></a><a href="#rerank" data-t="rerank"><b>9</b><span>Reranker</span></a><a href="#quiz" data-t="quiz"><b>?</b><span>בדקו את עצמכם</span></a></div></nav>
+
+<!-- 1 -->
+<section class="chapter" id="table" aria-labelledby="h1t">
+  <div class="ch-head"><span class="ch-num">1</span><h2 id="h1t">הכול מתחיל בטבלה</h2></div>
+  <p class="big-idea">בתוך כל מודל שפה יש טבלה: רשימה ארוכה של וקטורים. כל שורה בה מייצגת חתיכת טקסט, ו<strong>טוקן הוא מספר של שורה</strong> בטבלה.</p>
+  <p><strong>וקטור</strong> הוא שורה של מאות או אלפי מספרים. בטבלה יש כ-200,000 שורות כאלה, אחת לכל חתיכת טקסט שהמודל מכיר. חתיכה יכולה להיות מילה שלמה, חלק ממילה, אות בודדת, ספרות או סימן פיסוק. היא אף פעם לא כוללת שתי מילים.</p>
+  <p>כשהמודל "קורא" טקסט, הוא לא רואה אותיות. הוא מקבל רשימה של טוקנים, כלומר מספרי שורות, ושולף מהטבלה את הווקטור של כל אחד מהם. מכאן והלאה הוא עובד רק עם הווקטורים.</p>
+
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · כמה שורות מהטבלה</div>
+    <div class="dict-head" aria-hidden="true"><span>טוקן (מספר השורה)</span><span>החתיכה שהשורה מייצגת</span><span>הווקטור</span></div>
+    <div class="dict" id="tRows"></div>
+    <p class="say" id="tSay"></p>
+    <p class="small">מספרי השורות והחתיכות אמיתיים, מהטבלה של <code>o200k_base</code>. הנקודה (·) מסמנת רווח שהוא חלק מהחתיכה. הצבעים מסמלים את המספרים שבווקטור, והם להמחשה בלבד.</p>
+  </div>
+
+  <div class="chain" aria-label="מספר שורה מוביל לווקטור">
+    <div class="chain-item"><span class="tag ids">טוקן</span><b class="num">129354</b></div>
+    <div class="chain-op">שורה 129354 בטבלה</div>
+    <div class="chain-item"><span class="tag vec">וקטור</span><b>שורה של מאות מספרים</b></div>
+    <div class="chain-op">מייצגת את החתיכה</div>
+    <div class="chain-item"><span class="tag text">טקסט</span><b>"&nbsp;ימים"</b></div>
+  </div>
+
+  <h3>למספר עצמו אין משמעות</h3>
+  <p>הטוקן הוא רק מספר השורה, כמו מספר עמוד במילון. שורות עם מספרים קרובים לא קשורות זו לזו. כל המשמעות נמצאת בתוך הווקטור, כלומר במספרים שבשורה.</p>
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · מי יושב בשורות השכנות</div>
+    <div class="controls" role="group" aria-label="בחירת טוקן" id="dPick"></div>
+    <div class="dict-head" aria-hidden="true"><span>טוקן</span><span>חתיכה</span><span>הווקטור</span></div>
+    <div class="dict" id="dTbl"></div>
+    <p class="say" id="dSay"></p>
+  </div>
+  <div class="note"><p><strong>על המילה "טוקן".</strong> בשיעור הזה טוקן הוא מספר השורה. יש מקורות שקוראים "טוקן" לחתיכת הטקסט עצמה, ולמספר "מזהה הטוקן" (<span class="latin">token ID</span>). מדובר באותו דבר: לכל שורה יש מספר אחד וחתיכת טקסט אחת.</p></div>
+</section>
+
+<!-- 2 -->
+<section class="chapter" id="tokens" aria-labelledby="h2t">
+  <div class="ch-head"><span class="ch-num">2</span><h2 id="h2t">איך טקסט הופך לטוקנים</h2></div>
+  <p class="big-idea">תוכנה בשם טוקנייזר עוברת על הטקסט מילה אחרי מילה. לכל מילה היא מוצאת שורות בטבלה שהחתיכות שלהן מרכיבות את המילה, ומחזירה את מספרי השורות.</p>
+  <p>מילה נפוצה נמצאת בטבלה כשורה אחת, ולכן היא טוקן אחד. מילה שאינה בטבלה מורכבת מכמה חתיכות קצרות שכן נמצאות בה, ולכן היא כמה טוקנים. הטוקנייזר אף פעם לא מחבר שתי מילים לטוקן אחד. בדקתי את זה ברשימה האמיתית של <code>o200k_base</code>: באף אחת מכ-198,000 החתיכות אין שתי מילים.</p>
+
+  <div class="board">
+    <div class="board-title">פלט אמיתי · איך מילים מתפרקות לטוקנים</div>
+    <div class="controls" role="group" aria-label="בחירת דוגמה" id="tkPick"></div>
+    <div class="src-text" id="tkSrc"></div>
+    <div id="tkOut"></div>
+    <p class="say" id="tkSay"></p>
+    <p class="small">כל ריבוע הוא טוקן: החתיכה למעלה, ומספר השורה בטבלה מתחתיה. התיבה המקווקווה היא המילה כולה.</p>
+  </div>
+
+  <h3>ומה עם רצף שאינו מילה, או מילה חתוכה?</h3>
+  <p>הטוקנייזר לא בודק אם משהו הוא מילה אמיתית. הוא פשוט מרכיב כל רצף מחתיכות שיש בטבלה. רצף מוכר מורכב מכמה חתיכות ארוכות, ורצף לא מוכר מהרבה חתיכות קצרות. בטבלה יש שורות גם לכל אות ולכל סימן בודד, ולכן <strong>כל טקסט</strong> אפשר להפוך לטוקנים, גם שטויות.</p>
+  <p>מילה שנחתכה באמצע, למשל כשמחלקים מסמך לקטעים לפי מספר תווים, הופכת לשני רצפים חדשים. כל חצי מקבל טוקנים משלו, ואף אחד מהם הוא לא הטוקן של המילה המקורית:</p>
+  <div class="board">
+    <div class="board-title">פלט אמיתי · משפט שנחתך באמצע "ימים"</div>
+    <div id="cutOut"></div>
+    <p class="say">במשפט השלם, "ימים" היא טוקן אחד, שורה 129354. אחרי החיתוך היא שני טוקנים אחרים, שורות 150873 ו-2440. המודל כבר לא שולף את השורה של "ימים" באף אחד מהקטעים.</p>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="chapter" id="meaning" aria-labelledby="h3t">
+  <div class="ch-head"><span class="ch-num">3</span><h2 id="h3t">משמעות היא מיקום</h2></div>
+  <p class="big-idea">אפשר לחשוב על כל שורה בטבלה כעל נקודה על מפה. טוקנים עם משמעות דומה יושבים קרוב זה לזה.</p>
+  <p>אף אחד לא מיקם את הנקודות. בהתחלה הטבלה מלאה במספרים אקראיים, כלומר הנקודות מפוזרות בלי סדר. באימון המודל קורא כמויות עצומות של טקסט ומנסה לנחש מה בא אחר כך. אחרי כל ניחוש, הנקודות של הטוקנים שהשתתפו זזות מעט. טוקנים שמופיעים באותם מקומות בטקסט זזים באותו כיוון, ולכן מתקרבים.</p>
+  <div class="board">
+    <div class="board-title">סימולציה · מטבלה אקראית לטבלה מאומנת</div>
+    <svg id="trSvg" class="viz" viewBox="0 0 360 260" role="img" aria-label="שש נקודות: מילות זמן ומילות תחבורה. באימון הן מתקבצות לשתי קבוצות."></svg>
+    <div class="controls">
+      <button class="btn" type="button" id="trStep">צעד אימון</button>
+      <button class="btn" type="button" id="trRun">50 צעדים</button>
+      <button class="btn" type="button" id="trReset">התחלה אקראית חדשה</button>
+    </div>
+    <p class="say" id="trSay"></p>
+    <p class="small">זו סימולציה של הרעיון, לא האלגוריתם האמיתי. בכל צעד, מילים שמתאימות לאותו מקום במשפט ("תוך 5 ___" או "נסעתי ב___") מתקרבות קצת זו לזו.</p>
+  </div>
+
+  <h3>המשמעות היא בכל המספרים יחד</h3>
+  <p>במפה יש שני כיוונים, אבל בשורה אמיתית יש מאות או אלפי מספרים. לאף מספר בודד אין משמעות שאפשר לתת לה שם. אין "מספר של חיות" ואין "מספר של זמן". שני טוקנים דומים כשהשורות שלהם קרובות <strong>בסך הכול</strong>, כשמסתכלים על כל המספרים ביחד.</p>
+  <p>זה כמו לתאר אנשים לפי הרבה תכונות: גובה, גיל, מקצוע, עיר מגורים ותחביבים. שני אנשים יכולים להיות באותו גובה ולהיות שונים לגמרי, ושני אחים יכולים להיות בגבהים שונים ולהיות דומים מאוד. לפי תכונה אחת לבד אי אפשר לדעת מי דומה למי. רק כל התכונות יחד מראות את זה.</p>
+  <div class="note">
+    <p><strong>חשוב להמשך.</strong> לטוקן "ספר" יש שורה אחת בטבלה. היא אותה שורה בספר שקוראים ובספר שמסתפרים אצלו, כי הטבלה לא יודעת מה כתוב סביב הטוקן. בשביל זה יש את השלב הבא.</p>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="chapter" id="attention" aria-labelledby="h4t">
+  <div class="ch-head"><span class="ch-num">4</span><h2 id="h4t">אטנשן: כל מילה מקבלת וקטור חדש לפי המילים במשפט</h2></div>
+  <p class="big-idea">אטנשן נותן לכל מילה וקטור חדש: <strong>ממוצע משוקלל</strong> של וקטורים מכל המילים במשפט. <strong>Q ו-K קובעים את המשקלים, ו-V הוא מה שממצעים.</strong></p>
+
+  <h3>למה צריך את זה</h3>
+  <p>הווקטור שנשלף מהטבלה קבוע. ל"ספר" יש אותה שורה בספר שקוראים ובספר שמסתפרים אצלו, ול"הוא" יש אותה שורה בכל משפט, למרות שבכל משפט "הוא" מתייחס למשהו אחר. כדי שהווקטור של מילה ישקף את המשפט שלה, צריך לבנות לה וקטור חדש מתוך המילים שסביבה. זה מה שאטנשן עושה.</p>
+
+  <h3>ממוצע משוקלל, כמו ציון בקורס</h3>
+  <p>ציון בקורס: המבחן שווה 70% והעבודה 30%. כדי לחשב אותו צריך שני דברים: <strong>משקלים</strong> (70% ו-30%) ו<strong>ציונים</strong> (מה שממצעים). באטנשן זה בדיוק אותו דבר. לכל מילה מחשבים ממוצע משוקלל, ולשם כך צריך:</p>
+  <ul>
+    <li><strong>משקלים:</strong> כמה כל מילה במשפט נחשבת בווקטור החדש. את המשקלים מחשבים מ-<strong>Q</strong> ומ-<strong>K</strong>.</li>
+    <li><strong>"ציונים", כלומר מה שממצעים:</strong> מכל מילה לוקחים וקטור אחד, שנקרא <strong>V</strong>.</li>
+  </ul>
+  <p>ממוצע של וקטורים מחושבים מקום אחרי מקום: בכל מקום ברשימה לוקחים ממוצע משוקלל של המספרים שבמקום הזה.</p>
+  <div class="board">
+    <div class="board-title">דוגמה · 70% מווקטור אחד ו-30% מאחר</div>
+    <div class="mix">
+      <div class="mix-row"><span class="mix-l">וקטור א <b>× 70%</b></span><span class="mix-v"><i style="--v:.9">0.9</i><i style="--v:.1">0.1</i><i style="--v:0">0.0</i><i style="--v:.7">0.7</i></span></div>
+      <div class="mix-op">+</div>
+      <div class="mix-row"><span class="mix-l">וקטור ב <b>× 30%</b></span><span class="mix-v"><i style="--v:.1">0.1</i><i style="--v:0">0.0</i><i style="--v:.8">0.8</i><i style="--v:.3">0.3</i></span></div>
+      <div class="mix-op">=</div>
+      <div class="mix-row res"><span class="mix-l">התוצאה</span><span class="mix-v"><i style="--v:.66">0.66</i><i style="--v:.07">0.07</i><i style="--v:.24">0.24</i><i style="--v:.58">0.58</i></span></div>
+    </div>
+    <p class="small">בעמודה הראשונה: 70% × 0.9 + 30% × 0.1 = 0.66. וכך בכל עמודה.</p>
+  </div>
+
+  <h3>מתי מילה מקבלת משקל גבוה, ומתי נמוך</h3>
+  <p>לפני שנראה איך מחשבים את המשקלים, הנה איך הם נראים. אותה מילה מקבלת משקל גבוה כשהיא עוזרת להבין את המילה שמקבלת וקטור חדש, ומשקל נמוך כשהיא לא. השוו בכל דוגמה בין שני המשפטים:</p>
+  <div class="board">
+    <div class="board-title">גלריה · אותה מילה, שני משפטים</div>
+    <div class="controls" role="group" aria-label="בחירת דוגמה" id="gPick"></div>
+    <div id="gOut"></div>
+    <p class="small">המספר מתחת לכל מילה הוא המשקל שלה בווקטור החדש של המילה המסומנת, וסכום המשקלים בכל משפט הוא 100%. המשקלים בגלריה נקבעו ידנית, כדי להראות את סוג הקשרים שמודל מאומן לומד.</p>
+  </div>
+
+  <h3>שלושה וקטורים לכל מילה: Q, K, V</h3>
+  <div class="tbl-wrap"><table class="cmp">
+    <thead><tr><th>וקטור</th><th>מה עושים איתו</th><th>נכנס לווקטור החדש?</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Q</strong></td><td>משווים אותו ל-K של כל מילה במשפט, כדי לחשב את המשקלים <strong>של המילה הזו</strong>.</td><td>לא</td></tr>
+      <tr><td><strong>K</strong></td><td>ה-Q של כל מילה מושווה אליו, כדי לחשב כמה המילה הזו תיחשב <strong>אצלה</strong>.</td><td>לא</td></tr>
+      <tr><td><strong>V</strong></td><td>מה שממצעים. הווקטור החדש של כל מילה הוא ממוצע משוקלל של ה-V של כל המילים.</td><td>כן, רק הוא</td></tr>
+    </tbody>
+  </table></div>
+  <p>Q ו-K קובעים רק את המשקלים, ולא נכנסים לתוצאה. V לא משפיע על המשקלים, הוא רק מה שממצעים. מכל זוג מילים יוצאים שני משקלים נפרדים, אחד לכל כיוון: Q של א' מול K של ב', ו-Q של ב' מול K של א'.</p>
+
+  <h3>איך מחשבים את Q, K ו-V: מתכון</h3>
+  <p>Q, K ו-V מחושבים <strong>רק מהווקטור של המילה עצמה</strong>. לכל אחד מהם יש מתכון: טבלה קבועה של מספרים. כל מספר בתוצאה מחושב כך: לוקחים כל אחד ממספרי הווקטור של המילה, כופלים אותו במספר מהעמודה המתאימה בטבלה, ומחברים.</p>
+  <ul>
+    <li><strong>אותו מתכון לכל המילים.</strong> מילים שונות מקבלות Q, K ו-V שונים רק כי הווקטורים שלהן שונים.</li>
+    <li><strong>שלושה מתכונים שונים</strong>, אחד ל-Q, אחד ל-K ואחד ל-V. לכן מאותו וקטור יוצאים שלושה וקטורים שונים.</li>
+    <li><strong>הגודל של כל מתכון:</strong> שורה לכל מספר בווקטור של המילה, ועמודה לכל מספר בתוצאה. אם בווקטור יש 512 מספרים ובתוצאה 64, המתכון הוא 512 על 64.</li>
+    <li><strong>המתכונים נלמדים באימון ונשמרים בקובץ המודל.</strong> Q, K ו-V עצמם לא נשמרים: הם מחושבים מחדש בכל פעם שמריצים את המודל.</li>
+  </ul>
+
+  <h3>דוגמה מלאה, מההתחלה ועד הסוף</h3>
+  <p>המשפט "הספר נפל כי הוא כבד". לכל מילה יש וקטור של 5 מספרים, ו-Q, K ו-V של 3 מספרים. כל מספר בדוגמה מחושב באמת מהשלבים שלפניו. המספרים בשלבים 1 ו-2 מומצאים, כי במודל אמיתי יש מאות או אלפי מספרים שאין להם פירוש.</p>
+  <div class="board" id="fx">
+    <div class="board-title">דוגמה מלאה · "הספר נפל כי הוא כבד"</div>
+
+    <div class="fx-step"><div class="fx-n">1</div><div class="fx-b">
+      <h4>הווקטורים מהטבלה</h4>
+      <p>לכל מילה, לפי הטוקן שלה, שולפים את הווקטור שלה מהטבלה (פרק 1). במודל אמיתי בכל וקטור יש מאות או אלפי מספרים. בדוגמה הזו יש 5, כדי שאפשר יהיה לעקוב אחרי כל חישוב. זו גרסה מוקטנת של מודל, לא קיצור של וקטור אמיתי.</p>
+      <div class="tbl-wrap"><table class="cmp num-t" id="fxX"></table></div>
+    </div></div>
+
+    <div class="fx-step"><div class="fx-n">2</div><div class="fx-b">
+      <h4>שלושת המתכונים</h4>
+      <p>שלוש טבלאות שנלמדו באימון. בכל טבלה יש <strong>שורה לכל מספר בווקטור של המילה</strong>, ו<strong>עמודה לכל מספר בתוצאה</strong>. כאן בווקטור של כל מילה יש 5 מספרים, ולכן יש 5 שורות. בתוצאה (Q, K או V) יש 3 מספרים, ולכן יש 3 עמודות. בדיוק כמו במודל אמיתי, התוצאה קצרה מהווקטור של המילה. עמודה 1 מחשבת את המספר הראשון בתוצאה, עמודה 2 את השני, ועמודה 3 את השלישי.</p>
+      <div class="note"><p><strong>ובמודל אמיתי?</strong> הגודל של המתכון נקבע לפי האורכים. במודל מהמאמר המקורי, למשל, בכל וקטור יש 512 מספרים, ולכל ראש אטנשן יש V של 64 מספרים. לכן המתכון של V הוא טבלה של 512 שורות על 64 עמודות. כל מספר ב-V מחושב בדיוק כמו בדוגמה: כל 512 המספרים של המילה, כל אחד כפול המספר המתאים בעמודה, ומחברים. במודל הזה יש 8 ראשים, וכל אחד מחשב 64 מספרים. בסוף מניחים את התוצאות של שמונת הראשים זו ליד זו, ושוב יש 512 מספרים.</p></div>
+      <div class="mats" id="fxW"></div>
+    </div></div>
+
+    <div class="fx-step"><div class="fx-n">3</div><div class="fx-b">
+      <h4>Q, K ו-V לכל מילה</h4>
+      <p>למשל V של "הספר": הווקטור של "הספר" כפול המתכון של V, עמודה אחרי עמודה:</p>
+      <div class="cmath" id="fxCalcV"></div>
+      <p>באותה דרך בדיוק מחשבים את Q, K ו-V של כל חמש המילים:</p>
+      <div class="tbl-wrap"><table class="cmp num-t" id="fxQKV"></table></div>
+    </div></div>
+
+    <div class="fx-sel">
+      <span class="lbl">משלב 4 והלאה, החישוב נעשה לכל מילה בנפרד. בחרו מילה:</span>
+      <div class="controls" role="group" aria-label="בחירת מילה" id="fxPick"></div>
+    </div>
+
+    <div class="fx-step"><div class="fx-n">4</div><div class="fx-b">
+      <h4 id="fxH4"></h4>
+      <p>משווים את ה-Q של המילה ל-K של כל מילה: כופלים מקום מול מקום ומחברים. אחר כך מחלקים בשורש של אורך הווקטור (כאן √3 = 1.73). כך עושים גם במודלים אמיתיים, כדי שהמספרים לא יגדלו כשהווקטורים ארוכים.</p>
+      <div class="tbl-wrap"><table class="cmp num-t" id="fxS"></table></div>
+    </div></div>
+
+    <div class="fx-step"><div class="fx-n">5</div><div class="fx-b">
+      <h4>מציונים לאחוזים</h4>
+      <p>מעלים את המספר e (בערך 2.718) בחזקת כל ציון, מחברים את כל התוצאות, ומחלקים כל אחת בסכום. כך כל משקל חיובי, וסכום כולם 100%. הפעולה נקראת softmax.</p>
+      <div class="tbl-wrap"><table class="cmp num-t" id="fxP"></table></div>
+    </div></div>
+
+    <div class="fx-step"><div class="fx-n">6</div><div class="fx-b">
+      <h4>טבלת המשקלים של כל המשפט</h4>
+      <p>אותו חישוב נעשה לכל אחת מחמש המילים. כל שורה היא מילה שמקבלת וקטור חדש, וכל עמודה אומרת כמה מה-V של כל מילה נכנס אליו. השורה של המילה שבחרתם מסומנת.</p>
+      <div class="tbl-wrap"><table class="cmp num-t heatmap" id="fxA"></table></div>
+    </div></div>
+
+    <div class="fx-step"><div class="fx-n">7</div><div class="fx-b">
+      <h4 id="fxH7"></h4>
+      <p>ממוצע משוקלל של ה-V של כל המילים, לפי האחוזים בשורה של המילה. מחשבים כל מקום בנפרד. (האחוזים מוצגים מעוגלים, ולכן חישוב ידני יכול לצאת שונה בספרה האחרונה.)</p>
+      <div class="cmath" id="fxOut"></div>
+      <p class="say" id="fxSay"></p>
+    </div></div>
+  </div>
+
+  <h3>שני כיוונים</h3>
+  <p>לכל זוג מילים יש שני משקלים נפרדים: כמה א' נכנסת לווקטור החדש של ב', וכמה ב' נכנסת לווקטור החדש של א'. אלה שתי השוואות שונות (Q של ב' מול K של א', ו-Q של א' מול K של ב'), ולכן הן יכולות לצאת שונות:</p>
+  <div class="tbl-wrap"><table class="cmp">
+    <thead><tr><th>הקשר</th><th>כיוון אחד</th><th>הכיוון השני</th><th>למה זה הגיוני</th></tr></thead>
+    <tbody>
+      <tr><td>"הוא" ו"הספר"</td><td>"הספר" נחשב הרבה אצל "הוא"</td><td>"הוא" נחשב מעט אצל "הספר"</td><td>"הוא" לבד לא אומר כלום, אבל "הספר" מובן גם בלי "הוא".</td></tr>
+      <tr><td>"בית" ו"ספר"</td><td>"ספר" נחשב הרבה אצל "בית"</td><td>"בית" נחשב הרבה אצל "ספר"</td><td>המשמעות "בית ספר" נמצאת רק בזוג, ושתי המילים תלויות זו בזו.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="board">
+    <div class="board-title">דוגמה · קשר דו-כיווני ב"הילדים הלכו לבית ספר חדש"</div>
+    <div class="qk-cap">הווקטור החדש של "לבית": הרבה "ספר".</div>
+    <div class="scroll-x"><svg id="symSvg1" class="viz arcs" viewBox="0 0 600 225" role="img" aria-label="קשתות מהמילה לבית אל שאר המילים."></svg></div>
+    <div class="qk-cap">הווקטור החדש של "ספר": הרבה "לבית".</div>
+    <div class="scroll-x"><svg id="symSvg2" class="viz arcs" viewBox="0 0 600 225" role="img" aria-label="קשתות מהמילה ספר אל שאר המילים."></svg></div>
+    <p class="small">המשקלים בדוגמה הזו נקבעו ידנית.</p>
+  </div>
+  <p><strong>למה לא להשוות פשוט את הווקטורים מהטבלה?</strong> כי וקטור דומה לעצמו יותר מכל וקטור אחר, ולכן כל מילה הייתה מקבלת בעיקר את עצמה. בנוסף, השוואה של שני וקטורים זהה בשני הכיוונים, ולכן המקרה של "הוא" ו"הספר" לא היה אפשרי. המתכונים הנפרדים של Q ו-K פותרים את שתי הבעיות.</p>
+
+  <h3>איך Q, K ו-V מאומנים</h3>
+  <p>באימון אין יעד נפרד ל-Q, ל-K או ל-V. יש יעד אחד לכל המודל: במודל שפה, לנחש נכון את הטוקן הבא. במודל אמבדינג, שהשאלה תצא קרובה לקטע הנכון (פרק 5). אחרי כל דוגמה בודקים כמה התוצאה הסופית רחוקה מהיעד, ומחשבים לכל מספר שמור לאיזה כיוון כדאי להזיז אותו כדי להקטין את הטעות. כל המספרים זזים מעט, באותו צעד, וזה חוזר מיליוני פעמים.</p>
+  <p>אף אחד לא קובע "ה-Q של 'הוא' צריך להתאים ל-K של 'הספר'". זה קורה כי זה עוזר להשיג את היעד:</p>
+  <ul>
+    <li><strong>המתכונים של Q ו-K לומדים "כמה":</strong> אילו זוגות מילים יקבלו משקל גבוה.</li>
+    <li><strong>המתכון של V לומד "מה":</strong> איזה מידע מכל מילה ייכנס לממוצע.</li>
+  </ul>
+  <p>שניהם לומדים מאותה טעות ובאותו זמן. אחד בלי השני לא עוזר: משקל גבוה על V שלא מכיל מידע מועיל לא ישפר את התוצאה, וגם V טוב לא יגיע למקום הנכון אם המשקלים שגויים.</p>
+
+  <h3>מה שמור בקובץ המודל, ומה מחושב בכל פעם</h3>
+  <div class="tbl-wrap"><table class="cmp">
+    <thead><tr><th></th><th>לכל מילה?</th><th>נשמר?</th></tr></thead>
+    <tbody>
+      <tr><td><strong>הטבלה</strong> (פרק 1)</td><td>כן, שורה לכל טוקן</td><td>כן, נלמדה באימון</td></tr>
+      <tr><td><strong>שלושת המתכונים</strong> של Q, K ו-V</td><td>לא, אותם מתכונים לכל המילים</td><td>כן, נלמדו באימון</td></tr>
+      <tr><td><strong>Q, K ו-V</strong> של כל מילה</td><td>כן</td><td>לא, מחושבים מחדש בכל פעם</td></tr>
+      <tr><td><strong>המשקלים</strong> בין המילים</td><td>לכל זוג, בכל כיוון</td><td>לא, מחושבים מחדש בכל פעם</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>שכבות: ההקשר מצטבר</h3>
+  <p>במודל אמיתי האטנשן חוזר בעשרות שכבות, ולכל שכבה יש מתכונים משלה. בכל שכבה יש כמה "ראשים" שעובדים במקביל, כל אחד עם שלושה מתכונים משלו, וכל אחד מחשב משקלים אחרים. מחקר שבדק את המודל <span class="latin">BERT</span> מצא שראשים שונים לומדים קשרים שונים, למשל בין פועל למושא שלו.</p>
+  <p>בשכבה הראשונה, Q, K ו-V מחושבים מהשורות שבטבלה. מהשכבה השנייה והלאה, הם מחושבים מהווקטורים שיצאו מהשכבה הקודמת, ובהם כבר יש הקשר. לכן אותה מילה מקבלת V שונה במשפטים שונים, ולכן גם אי אפשר לשמור V מראש לכל מילה.</p>
+</section>
+
+<!-- 5 -->
+<section class="chapter" id="paragraph" aria-labelledby="h5t">
+  <div class="ch-head"><span class="ch-num">5</span><h2 id="h5t">מפסקה לווקטור אחד</h2></div>
+  <p class="big-idea">כדי לחפש פסקאות לפי משמעות, צריך לכל פסקה וקטור <strong>אחד</strong>. מודל אמבדינג עושה את זה: כל מה שראינו עד עכשיו, ובסוף ערבוב של הכול לווקטור אחד.</p>
+  <p>מודל אמבדינג בנוי כמו מודל שפה: טוקנייזר, טבלה ושכבות אטנשן. ההבדל הוא רק בסוף. מודל שפה משתמש בווקטורים כדי לנחש את הטוקן הבא. מודל אמבדינג מערבב את כולם לווקטור אחד, ממוצע של כולם, שמייצג את הפסקה. עברו על השלבים. כל צבע מסמל וקטור.</p>
+  <div class="board">
+    <div class="board-title">שלב אחר שלב · פסקה אמיתית</div>
+    <ol class="steps" id="pSteps"></ol>
+    <div class="panel" id="pPanel" aria-live="polite"></div>
+    <div class="controls"><button class="btn" type="button" id="pPrev">הקודם</button><button class="btn" type="button" id="pNext">הבא</button></div>
+    <p class="small">הטוקנים ומספרי השורות אמיתיים. המספרים בתוך הווקטורים להמחשה בלבד. החישוב של הממוצע בשלב 6 אמיתי.</p>
+  </div>
+  <h3>איך מאמנים את מודל האמבדינג</h3>
+  <p>בתהליך שלמעלה אין שום לימוד. זה מה שקורה בכל <strong>שימוש</strong> במודל: מכניסים פסקה ומקבלים וקטור, ושום מספר שמור לא משתנה. הלימוד קורה קודם, ב<strong>אימון</strong>.</p>
+  <p><strong>מודל אמבדינג בנוי בעצמו משכבות אטנשן</strong>, בדיוק כמו בפרק 4. (בכל שכבה יש גם חלק נוסף שמעבד כל מילה לבד, ולא נכנסנו אליו.) האימון מכוון את אותם מספרים שמורים: הטבלה, והמתכונים של Q, K ו-V בכל שכבה. בדרך כלל מתחילים ממודל שפה שכבר אומן, ולכן המספרים כבר סבירים, ואז ממשיכים לאמן במחזור שחוזר מיליוני פעמים:</p>
+  <ol class="cycle">
+    <li><strong>מריצים.</strong> שאלה, הקטע שעונה עליה וכמה קטעים שלא עונים עליה עוברים את כל השכבות. בסוף כל אחד מהם עושים ממוצע של הווקטורים של כל הטוקנים שלו, ויוצא וקטור אחד לשאלה ווקטור אחד לכל קטע.</li>
+    <li><strong>מודדים.</strong> מחשבים קוסינוס בין וקטור השאלה לווקטור של כל קטע (פרק 6). רוצים שהקטע הנכון יצא הכי קרוב.</li>
+    <li><strong>מתקנים.</strong> הטעות נמדדת על הווקטורים הממוצעים. ממנה מחשבים לכל מספר שמור לאיזה כיוון כדאי לזוז: השורות בטבלה של הטוקנים שהשתתפו, והמתכונים של Q, K ו-V בכל השכבות. כולם זזים מעט.</li>
+    <li><strong>חוזרים</strong> עם דוגמה אחרת.</li>
+  </ol>
+  <p><strong>הממוצע בסוף עצמו לא נלמד.</strong> ברוב המודלים זה כלל קבוע: לכל טוקן אותו משקל. אבל מכיוון שהטעות נמדדת אחרי הממוצע, האימון לומד לבנות את הווקטורים של הטוקנים כך שהממוצע שלהם ייצא קרוב לשאלות הנכונות. למשל, המתכונים של Q ו-K לומדים לתת משקל גבוה למילים שקובעות את הנושא של הקטע, והמתכון של V לומד מה מכל מילה כדאי להכניס.</p>
+  <div class="tbl-wrap"><table class="cmp">
+    <thead><tr><th></th><th>מודל שפה (LLM)</th><th>מודל אמבדינג (ל-RAG)</th></tr></thead>
+    <tbody>
+      <tr><td><strong>השכבות</strong></td><td>שכבות אטנשן</td><td>אותו דבר</td></tr>
+      <tr><td><strong>מי נכנס לממוצע של כל מילה</strong></td><td>רק המילים שלפניה</td><td>כל המילים בקטע</td></tr>
+      <tr><td><strong>מה יוצא בסוף</strong></td><td>ניחוש של הטוקן הבא</td><td>וקטור אחד לכל הקטע (ממוצע)</td></tr>
+      <tr><td><strong>היעד באימון</strong></td><td>לנחש נכון את הטוקן הבא</td><td>שהשאלה תהיה קרובה לקטע הנכון</td></tr>
+      <tr><td><strong>מה זז באימון</strong></td><td colspan="2">בשניהם: הטבלה והמתכונים של Q, K ו-V בכל שכבה</td></tr>
+    </tbody>
+  </table></div>
+  <div class="board">
+    <div class="board-title">המחשה · מה אימון של מודל אמבדינג עושה</div>
+    <div class="controls" role="group" aria-label="לפני או אחרי" id="ctPick">
+      <button class="btn" type="button" data-c="before" aria-pressed="true">לפני האימון</button>
+      <button class="btn" type="button" data-c="after" aria-pressed="false">אחרי האימון</button>
+    </div>
+    <svg id="ctSvg" class="viz" viewBox="0 0 400 230" role="img" aria-label="חצים של שאלה, של הקטע שעונה עליה ושל שני קטעים אחרים. אחרי האימון החץ של השאלה מצביע כמעט לאותו כיוון כמו הקטע הנכון."></svg>
+    <p class="say" id="ctSay"></p>
+  </div>
+  <p>יש מודלים שעושים את השלב האחרון אחרת. חלקם לוקחים רק את הווקטור של טוקן מיוחד שמוסיפים בסוף הקטע, כמו המודל <span class="latin">E5-mistral</span>. אחרים מוסיפים שכבה קטנה שלומדת בעצמה משקלים לערבוב, כמו <span class="latin">NV-Embed</span>. בכל המקרים יוצא בסוף וקטור אחד.</p>
+
+  <p>מכאן שאורך הפסקה לא משנה את אורך הווקטור. מילה אחת, משפט או פסקה שלמה, יוצא תמיד וקטור אחד באותו אורך, ולכן אפשר להשוות כל אחד לכל אחד.</p>
+  <div class="note"><p><strong>מה הווקטור מאבד.</strong> הוא ממוצע, ולכן הוא תופס את הנושא הכללי של הפסקה. פרטים קטנים כמו "לא", "אלא אם" או מספר מדויק נוטים להיבלע בממוצע. נחזור לזה בפרק 9.</p></div>
+</section>
+
+<!-- 6 -->
+<section class="chapter" id="search" aria-labelledby="h6t">
+  <div class="ch-head"><span class="ch-num">6</span><h2 id="h6t">RAG: חיפוש לפי דמיון קוסינוס</h2></div>
+  <p class="big-idea">לשאלה ולכל קטע מהמסמכים יש וקטור. RAG משווה את הווקטור של השאלה לווקטור של כל קטע בעזרת דמיון קוסינוס, ושולח למודל השפה את הטקסט של הקטעים הכי דומים.</p>
+  <div class="pipe">
+    <div class="lane"><h4>הכנה, פעם אחת</h4><ol><li class="d">חותכים את המסמכים לקטעים (chunks)</li><li class="o">מודל אמבדינג</li><li class="d">וקטור לכל קטע</li><li class="o">שמירה</li><li class="d">במסד נשמרים הווקטור והטקסט של כל קטע</li></ol></div>
+    <div class="lane"><h4>בכל שאלה</h4><ol><li class="d">השאלה</li><li class="o">אותו מודל אמבדינג</li><li class="d">וקטור של השאלה</li><li class="o">קוסינוס בין וקטור השאלה לווקטור של כל קטע</li><li class="d">הטקסט של הקטעים עם הקוסינוס הגבוה ביותר</li></ol></div>
+    <div class="lane"><h4>תשובה</h4><ol><li class="d">השאלה והטקסט של הקטעים</li><li class="o">מודל שפה</li><li class="d">תשובה שמבוססת על הקטעים</li></ol></div>
+  </div>
+  <h3>איך משווים בין שני וקטורים: דמיון קוסינוס</h3>
+  <p>מסתכלים על כל וקטור כעל חץ שיוצא מאותה נקודת התחלה, ובודקים <strong>כמה החצים מצביעים לאותו כיוון</strong>. חצים באותו כיוון הם בעלי משמעות דומה, וחצים בכיוונים שונים אינם. השיטה הזו נקראת <strong>דמיון קוסינוס</strong>, כי המספר שיוצא הוא הקוסינוס של הזווית בין החצים: 1 כשהם באותו כיוון, 0 כשהם ניצבים, ומינוס 1 כשהם הפוכים. מה שקובע הוא הכיוון של החץ, לא האורך שלו.</p>
+
+  <h3>משפט הקוסינוסים, והנוסחה שיוצאת ממנו</h3>
+  <p>שני החצים והקו שמחבר את הקצוות שלהם יוצרים משולש. משפט הקוסינוסים מהגאומטריה מקשר בין הצלעות של המשולש לבין הזווית שביניהן:</p>
+  <div class="formula" dir="ltr">
+    <div>c² = a² + b² − 2·a·b·cos θ</div>
+  </div>
+  <p><code>a</code> ו-<code>b</code> הם האורכים של שני החצים, <code>c</code> הוא המרחק בין הקצוות שלהם, ו-<code>θ</code> היא הזווית ביניהם.</p>
+  <p>אפשר לחשב את <code>c²</code> גם ישירות מהמספרים של שני הווקטורים. כשמשווים את שתי הדרכים, מקבלים נוסחה לקוסינוס שלא צריך בה לצייר שום זווית:</p>
+  <div class="formula" dir="ltr">
+    <div>cos θ = (A · B) / (|A| · |B|)</div>
+    <div class="f-sub">A · B = A₁·B₁ + A₂·B₂ + … + Aₙ·Bₙ</div>
+  </div>
+  <ul>
+    <li><strong>במונה, <code>A · B</code>:</strong> מכפילים את שני הווקטורים מקום מול מקום, ומחברים את כל התוצאות. זו "מכפלה סקלרית".</li>
+    <li><strong>במכנה, <code>|A| · |B|</code>:</strong> מכפלת האורכים של שני החצים. מחלקים בה כדי שהאורך לא ישפיע, ורק הכיוון ייקבע.</li>
+  </ul>
+  <p>כך מחשבים דמיון קוסינוס גם בווקטורים של 1,000 מספרים: אותה נוסחה, רק עם יותר מקומות בסכום.</p>
+
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · הזווית, המשפט והנוסחה</div>
+    <div class="twocol">
+      <svg id="cSvg" class="viz" viewBox="0 0 260 220" role="img" aria-label="שני חצים מאותה נקודה, הזווית ביניהם, וקו מקווקו בין הקצוות שלהם."></svg>
+      <div>
+        <label class="lbl" for="cAng">סובבו את החץ הכתום</label>
+        <input id="cAng" type="range" min="0" max="180" value="35" dir="ltr">
+        <label class="lbl" for="cLen">האורך של החץ הכתום</label>
+        <input id="cLen" type="range" min="0.4" max="1.4" step="0.1" value="1" dir="ltr">
+        <div class="gauge" aria-hidden="true"><i id="cNeedle"></i></div>
+        <div class="gauge-l"><span>אותו כיוון: 1</span><span>ניצבים: 0</span><span>הפוכים: מינוס 1</span></div>
+        <p class="say" id="cSay"></p>
+      </div>
+    </div>
+    <div class="cmath" id="cMath" aria-live="polite"></div>
+    <p class="small">שנו את האורך של החץ הכתום: <code>a</code>, <code>b</code> ו-<code>c</code> משתנים, אבל הקוסינוס נשאר אותו דבר. רק הזווית משנה אותו.</p>
+  </div>
+
+  <h3>החיפוש: השאלה מול כל הקטעים</h3>
+  <p>זה כל החיפוש: מחשבים קוסינוס בין הווקטור של השאלה לווקטור של כל קטע במסד, ממיינים מהגבוה לנמוך, ולוקחים את הראשונים.</p>
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · שאלה מול שישה קטעים</div>
+    <div class="controls" role="group" aria-label="בחירת שאלה" id="sQ"></div>
+    <div class="controls" role="group" aria-label="כמה קטעים נשלחים" id="sK"><span class="lbl">כמה קטעים שולחים למודל:</span></div>
+    <svg id="sSvg" class="viz" viewBox="0 0 420 250" role="img" aria-label="חצים של שישה קטעים וחץ של השאלה, כולם מאותה נקודת התחלה. הקטעים שהחץ שלהם בכיוון הכי דומה לשאלה מסומנים."></svg>
+    <ol class="hits" id="sHits"></ol>
+    <p class="small">הווקטורים מצוירים כחצים בשני ממדים, והכיוונים נקבעו ידנית להמחשה. וקטורים אמיתיים ארוכים בהרבה, אבל הקוסינוס מחושב בדיוק כמו בהדגמה הקודמת. לחצים יש אורכים שונים, וזה לא משנה את התוצאה.</p>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="chapter" id="when" aria-labelledby="h7t">
+  <div class="ch-head"><span class="ch-num">7</span><h2 id="h7t">מתי משתמשים ב-RAG</h2></div>
+  <p class="big-idea">RAG נותן למודל ידע שלא היה באימון שלו, ושאפשר לעדכן, לסנן ולצטט. הוא לא הופך את המודל לחכם יותר.</p>
+  <div class="cards">
+    <div class="card yes"><h4>מסמכים פרטיים</h4><p>נהלים, חוזים, תיעוד פנימי. המודל לא ראה אותם באימון.</p></div>
+    <div class="card yes"><h4>מידע שמשתנה</h4><p>מחירון, מדיניות, מוצרים. מעדכנים את המסד, בלי לאמן מחדש.</p></div>
+    <div class="card yes"><h4>צריך מקורות</h4><p>כל תשובה נשענת על קטעים שאפשר להציג למשתמש.</p></div>
+    <div class="card yes"><h4>הרשאות</h4><p>כל משתמש רואה רק את המסמכים שמותר לו, כי מסננים לפני החיפוש.</p></div>
+    <div class="card no"><h4>מסמך קצר אחד</h4><p>אם הכול נכנס לשאלה, פשוט מדביקים אותו. אין מה לחפש.</p></div>
+    <div class="card no"><h4>לסכם מסמך שלם</h4><p>RAG מביא קטעים, וסיכום צריך את התמונה כולה.</p></div>
+    <div class="card no"><h4>חישובים על טבלאות</h4><p>"כמה מכרנו ברבעון" צריך שאילתה למסד נתונים, לא חיפוש לפי משמעות.</p></div>
+    <div class="card no"><h4>סגנון וטון</h4><p>זו לא בעיה של מידע חסר. משנים את ההוראות למודל.</p></div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="chapter" id="chunks" aria-labelledby="h8t">
+  <div class="ch-head"><span class="ch-num">8</span><h2 id="h8t">chunks: איפה חותכים, ומה משתבש</h2></div>
+  <p class="big-idea">RAG נכשל בדרך כלל בחיפוש, לא בתשובה. אם הקטע הנכון לא הגיע למודל, שום ניסוח לא יעזור. והסיבה הנפוצה ביותר היא קטע שנחתך במקום הלא נכון.</p>
+  <h3>למה בכלל חותכים, ולמה באמצע</h3>
+  <p><strong>למה חותכים:</strong> מסמכים ארוכים מדי לווקטור אחד. למודל אמבדינג יש אורך מרבי לקלט, ווקטור אחד של מסמך שלם הוא ממוצע של הרבה נושאים, ולכן הוא לא דומה מספיק לאף שאלה. לכן מחלקים כל מסמך לקטעים קטנים, ולכל קטע מחשבים וקטור.</p>
+  <p><strong>למה ההדגמה חותכת באמצע:</strong> כדי להראות את הטעות הנפוצה. הדרך הפשוטה ביותר לחלק מסמך היא לספור מספר קבוע של תווים או טוקנים ולחתוך שם, בלי להסתכל על התוכן. זה מה שעושה המצב "חיתוך לפי מספר תווים". החיתוך נופל איפה שהספירה נגמרת, גם באמצע משפט ואפילו באמצע מילה. המצב "חיתוך לפי משפטים" מראה את התיקון: חותכים רק בסוף משפט, ולכן משפט התשובה תמיד נשאר שלם.</p>
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · איך חיתוך משפיע על מה שמגיע למודל</div>
+    <p style="margin-top:0"><strong>השאלה:</strong> "כמה זמן עד שהכסף חוזר אליי?". המשפט שעונה עליה מסומן בצהוב, והעובדה החשובה בו, "תוך 5 ימי עסקים", מודגשת.</p>
+    <div class="controls" role="group" aria-label="שיטת חיתוך" id="chMode">
+      <button class="btn" type="button" data-m="fixed" aria-pressed="true">חיתוך לפי מספר תווים</button>
+      <button class="btn" type="button" data-m="sent" aria-pressed="false">חיתוך לפי משפטים</button>
+    </div>
+    <label class="lbl" for="chSize">גודל מרבי לקטע: <output id="chSizeO">120</output> תווים</label>
+    <input id="chSize" type="range" min="40" max="300" step="10" value="120" dir="ltr">
+
+    <div class="ch-step"><span class="ch-n">1</span><div class="ch-b">
+      <h4>מה מגיע למודל, ומה נחתך</h4>
+      <p class="small" style="margin-top:0">זה כל המסמך. רק הטקסט הגלוי מגיע למודל: הקטע שהחיפוש מחזיר. החלקים המוסתרים נחתכו ממנו ונשארו בקטעים אחרים. ✂ מסמן איפה הקטע מתחיל ונגמר.</p>
+      <div class="doc" id="chDoc"></div>
+    </div></div>
+
+    <div class="ch-step"><span class="ch-n">2</span><div class="ch-b">
+      <h4>הקטעים שנשמרים במסד</h4>
+      <p class="small" style="margin-top:0">לכל קטע מחושב וקטור משלו. ✂ בתחילת קטע או בסופו מסמן שהטקסט שם נחתך.</p>
+      <div id="chOut"></div>
+    </div></div>
+
+    <div class="ch-step"><span class="ch-n">3</span><div class="ch-b">
+      <h4>מה מגיע למודל השפה</h4>
+      <p class="small" style="margin-top:0">החיפוש מחזיר את הקטע הכי דומה לשאלה, וזה מה שמודל השפה מקבל. בהדגמה בוחרים את הקטע שמכיל את רוב משפט התשובה.</p>
+      <div class="prompt" id="chPrompt"></div>
+      <div class="status" id="chStatus" aria-live="polite"></div>
+    </div></div>
+  </div>
+
+  <h3>מה עוד משתבש</h3>
+  <div class="cards">
+    <div class="card"><h4>קטע קטן מדי</h4><p>"המחיר הוא 40 ש״ח". על איזה מוצר?</p><p class="fix"><b>מה עושים:</b> מוסיפים לכל קטע את הכותרת שלו.</p></div>
+    <div class="card"><h4>קטע גדול מדי</h4><p>כמה נושאים בממוצע אחד. הווקטור שלו מצביע לכיוון שבין הנושאים, ולא דומה מספיק לאף שאלה.</p><p class="fix"><b>מה עושים:</b> מקטינים, ושולחים למודל את הסעיף המלא.</p></div>
+    <div class="card"><h4>התשובה בשני קטעים</h4><p>"מה ההבדל בין שתי החבילות?" צריך את שתיהן.</p><p class="fix"><b>מה עושים:</b> שולחים יותר קטעים, או מפצלים את השאלה.</p></div>
+    <div class="card"><h4>קודים ומספרים</h4><p>"שגיאה E-4021" היא לא משמעות, היא מחרוזת. חיפוש לפי משמעות מפספס.</p><p class="fix"><b>מה עושים:</b> משלבים חיפוש רגיל לפי מילים.</p></div>
+    <div class="card"><h4>גרסאות ישנות</h4><p>שלוש גרסאות של אותו נוהל, ונשלפת הישנה.</p><p class="fix"><b>מה עושים:</b> שומרים תאריך לכל קטע ומסננים.</p></div>
+    <div class="card"><h4>אין תשובה במסמכים</h4><p>החיפוש תמיד מחזיר משהו, והמודל עלול לענות ממנו בכל זאת.</p><p class="fix"><b>מה עושים:</b> סף קרבה, והוראה לומר "לא יודע".</p></div>
+  </div>
+
+  <h3>איך מחליטים איפה לחתוך</h3>
+  <ol>
+    <li><strong>לפי המבנה של המסמך.</strong> סעיפים, כותרות, שאלה ותשובה, שורה בטבלה. לא לפי ספירת תווים.</li>
+    <li><strong>כל קטע מובן לבד.</strong> אדם שקורא רק אותו מבין על מה מדובר. אם לא, מוסיפים כותרת והקשר.</li>
+    <li><strong>חפיפה קטנה בין קטעים</strong>, כדי שמשפט בגבול לא ילך לאיבוד.</li>
+    <li><strong>בודקים.</strong> אוספים כמה עשרות שאלות אמיתיות עם הקטע הנכון לכל אחת, ובודקים באיזה אחוז מהן הקטע הנכון נמצא. משנים את החיתוך ובודקים שוב.</li>
+  </ol>
+</section>
+
+<!-- 9 -->
+<section class="chapter" id="rerank" aria-labelledby="h9t">
+  <div class="ch-head"><span class="ch-num">9</span><h2 id="h9t">Reranker: בדיקה שנייה, מדוקדקת</h2></div>
+  <p class="big-idea">החיפוש בקוסינוס מהיר אבל גס. Reranker הוא בדיקה שנייה ואיטית יותר, שמסדרת מחדש רק את המועמדים שהחיפוש מצא.</p>
+  <p><strong>למה החיפוש בקוסינוס גס?</strong> הווקטור של כל קטע חושב מראש, בלי לדעת איזו שאלה תגיע, והוא ממוצע של כל הקטע. לכן לקטע שעוסק באותו נושא כמו השאלה יש קוסינוס גבוה, גם אם הוא לא עונה עליה.</p>
+  <p><strong>מה ה-Reranker עושה אחרת?</strong> הוא קורא את השאלה ואת הקטע <strong>יחד</strong>, כטקסט אחד, ואז האטנשן עובר בין המילים של השאלה למילים של הקטע. כך הוא רואה קשרים כמו "פגום" בשאלה מול "אלא אם הגיע פגום" בקטע. זה מדויק, אבל צריך להריץ את המודל מחדש לכל זוג של שאלה וקטע, ולכן אפשר לעשות את זה רק לכמה עשרות מועמדים.</p>
+  <div class="funnel" aria-label="משפך">
+    <div class="f1">במסד יש אלפים עד מיליוני קטעים</div>
+    <div class="f2">החיפוש בקוסינוס מחזיר 20 עד 100 קטעים מועמדים</div>
+    <div class="f3">ה-<span class="latin">Reranker</span> משאיר מהם 3 עד 10 קטעים, הטובים ביותר</div>
+    <div class="f4">רק הם נשלחים למודל השפה</div>
+  </div>
+  <p>זה כמו גיוס לעבודה: סינון מהיר של קורות חיים לפי מילות מפתח, ואחר כך ראיון רק עם המעטים שעברו.</p>
+  <div class="board">
+    <div class="board-title">נסו בעצמכם · לפני ואחרי</div>
+    <p style="margin-top:0"><strong>השאלה:</strong> "קיבלתי מוצר שבור. מי משלם על המשלוח חזרה?"</p>
+    <div class="controls" role="group" aria-label="סדר" id="rrPick">
+      <button class="btn" type="button" data-r="vec" aria-pressed="true">הסדר מהחיפוש בקוסינוס</button>
+      <button class="btn" type="button" data-r="rr" aria-pressed="false">הסדר אחרי Reranker</button>
+    </div>
+    <div class="status" id="rrStatus" aria-live="polite"></div>
+    <ol class="hits" id="rrHits"></ol>
+    <p class="small">שלושת הקטעים הראשונים נשלחים למודל. הסדר להמחשה.</p>
+  </div>
+</section>
+
+<section class="chapter" id="quiz" aria-labelledby="hq">
+  <h2 id="hq">בדקו את עצמכם</h2>
+  <details><summary>מה זה טוקן?</summary><p>מספר של שורה בטבלה שבתוך המודל. בשורה יש וקטור, והיא מייצגת חתיכת טקסט: מילה שלמה, חלק ממילה, אות או סימן. אף פעם לא שתי מילים.</p></details>
+  <details><summary>למה למספר הטוקן אין משמעות ולווקטור יש?</summary><p>מספר הטוקן הוא רק מספר השורה. הווקטור נלמד באימון, כך שטוקנים שמופיעים בהקשרים דומים קיבלו וקטורים קרובים.</p></details>
+  <details><summary>מה האטנשן עושה?</summary><p>מחשב לכל מילה וקטור חדש: ממוצע משוקלל של הווקטורים (ה-V) של כל המילים במשפט. המשקלים נקבעים מהשוואה של ה-Q של המילה ל-K של כל מילה. כך אותה מילה מקבלת וקטור שונה בהקשרים שונים.</p></details>
+  <details><summary>מה התפקיד של Q, של K ושל V?</summary><p>Q ו-K משמשים רק לחישוב המשקלים: ה-Q של מילה מושווה ל-K של כל מילה. V הוא מה שממצעים: הווקטור החדש של כל מילה הוא ממוצע משוקלל של ה-V של כל המילים. שלושתם מחושבים מהווקטור של המילה, כל אחד עם מתכון שנלמד באימון.</p></details>
+  <details><summary>למה צריך Q, K ו-V ולא להשוות את הווקטורים עצמם?</summary><p>כי וקטור דומה לעצמו יותר מכל דבר אחר, ולכן כל מילה הייתה מקבלת משקל גדול בעיקר מעצמה. עם Q ו-K שמחושבים במתכונים שונים, ה-Q של "הוא" יכול להיות דומה ל-K של "הספר", למרות שהמילים עצמן לא דומות.</p></details>
+  <details><summary>מה נשמר ב-RAG לכל קטע, ומה נשלח למודל השפה?</summary><p>נשמרים הווקטור (בשביל החיפוש) והטקסט. למודל השפה נשלח הטקסט.</p></details>
+  <details><summary>למה צריך Reranker אם כבר יש חיפוש?</summary><p>החיפוש מהיר אבל משווה ממוצעים שחושבו מראש. ה-Reranker קורא את השאלה והקטע יחד ולכן מדויק יותר, אבל איטי, ולכן מריצים אותו רק על המועמדים שהחיפוש מצא.</p></details>
+</section>
+
+<footer>
+  <p>מספרי הטוקנים והחתיכות בדף הם פלט אמיתי של הטוקנייזר <code>o200k_base</code>. המפות, הצבעים והכמויות בהדגמות הם להמחשה. גרסה מפורטת של השיעור, עם החישובים, נמצאת בשיעור "אמבדינג ו-RAG".</p>
+  <p><strong>מקורות</strong></p>
+  <ul>
+    <li><a href="https://arxiv.org/abs/1706.03762" target="_blank" rel="noopener">Vaswani et al., Attention Is All You Need (2017)</a></li>
+    <li><a href="https://docs.pytorch.org/docs/2.15/generated/torch.nn.Embedding.html" target="_blank" rel="noopener">PyTorch: torch.nn.Embedding</a></li>
+    <li><a href="https://huggingface.co/docs/transformers/tokenizer_summary" target="_blank" rel="noopener">Hugging Face: Summary of the tokenizers</a></li>
+    <li><a href="https://arxiv.org/abs/1908.10084" target="_blank" rel="noopener">Reimers &amp; Gurevych, Sentence-BERT (2019)</a></li>
+    <li><a href="https://arxiv.org/abs/2401.00368" target="_blank" rel="noopener">Wang et al., Improving Text Embeddings with Large Language Models (E5-mistral, 2024)</a></li>
+    <li><a href="https://arxiv.org/abs/2405.17428" target="_blank" rel="noopener">Lee et al., NV-Embed (2024)</a></li>
+    <li><a href="https://arxiv.org/abs/1906.04341" target="_blank" rel="noopener">Clark et al., What Does BERT Look At? (2019)</a></li>
+  </ul>
+</footer>
+</div>
+
+<script>
+(function(){
+'use strict';
+try{document.documentElement.lang='he';document.documentElement.dir='rtl';}catch(e){}
+var $=function(id){return document.getElementById(id);};
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+function svgEl(tag,attrs){var e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(var k in attrs)e.setAttribute(k,attrs[k]);return e;}
+function svgText(parent,x,y,txt,cls){var t=svgEl('text',{x:x,y:y});if(cls)t.setAttribute('class',cls);t.textContent=txt;parent.appendChild(t);return t;}
+function pressed(btns,attr,val){btns.forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute(attr)===String(val)));});}
+function rnd(seed){var a=seed>>>0;return function(){a=(a+0x6D2B79F5)>>>0;var t=Math.imul(a^(a>>>15),1|a);t=(t+Math.imul(t^(t>>>7),61|t))^t;return((t^(t>>>14))>>>0)/4294967296;};}
+var WORDS={"words": ["ימים", "מוצר", "חתול", "החזרים", "Refunds", "unbelievable"], "tok": {"cl100k_base": {"ימים": [[43336, null, "D7 99 D7"], [252, null, "9E"], [43336, null, "D7 99 D7"], [251, null, "9D"]], "מוצר": [[68406, "מ", "D7 9E"], [37769, null, "D7 95 D7"], [99, null, "A6"], [51326, "ר", "D7 A8"]], "חתול": [[90993, "ח", "D7 97"], [55614, "ת", "D7 AA"], [37769, null, "D7 95 D7"], [250, null, "9C"]], "החזרים": [[47071, "ה", "D7 94"], [90993, "ח", "D7 97"], [147, null, "D7"], [244, null, "96"], [51326, "ר", "D7 A8"], [43336, null, "D7 99 D7"], [251, null, "9D"]], "Refunds": [[4032, "Ref", "52 65 66"], [44050, "unds", "75 6E 64 73"]], "unbelievable": [[359, "un", "75 6E"], [32898, "belie", "62 65 6C 69 65"], [24694, "vable", "76 61 62 6C 65"]]}, "o200k_base": {"ימים": [[87173, "ימים", "D7 99 D7 9E D7 99 D7 9D"]], "מוצר": [[1570, "מ", "D7 9E"], [57829, "וצר", "D7 95 D7 A6 D7 A8"]], "חתול": [[26588, "חת", "D7 97 D7 AA"], [5631, "ול", "D7 95 D7 9C"]], "החזרים": [[1198, "ה", "D7 94"], [157253, "חז", "D7 97 D7 96"], [25326, "רים", "D7 A8 D7 99 D7 9D"]], "Refunds": [[70182, "Refund", "52 65 66 75 6E 64"], [82, "s", "73"]], "unbelievable": [[373, "un", "75 6E"], [9880, "bel", "62 65 6C"], [45794, "ievable", "69 65 76 61 62 6C 65"]]}}}, EDGE={"cases": [{"k": "whole", "label": "מילה שלמה", "text": "החזרים", "o200": [[1198, "ה", "D7 94"], [157253, "חז", "D7 97 D7 96"], [25326, "רים", "D7 A8 D7 99 D7 9D"]], "cl100": 7}, {"k": "cutA", "label": "החצי הראשון", "text": "החז", "o200": [[1198, "ה", "D7 94"], [157253, "חז", "D7 97 D7 96"]], "cl100": 4}, {"k": "cutB", "label": "החצי השני", "text": "רים", "o200": [[25326, "רים", "D7 A8 D7 99 D7 9D"]], "cl100": 3}, {"k": "typo", "label": "שגיאת כתיב", "text": "החזריםם", "o200": [[1198, "ה", "D7 94"], [157253, "חז", "D7 97 D7 96"], [25326, "רים", "D7 A8 D7 99 D7 9D"], [2968, "ם", "D7 9D"]], "cl100": 9}, {"k": "rand", "label": "רצף אקראי", "text": "xq7#Zpl", "o200": [[87, "x", "78"], [80, "q", "71"], [22, "7", "37"], [2, "#", "23"], [57, "Z", "5A"], [528, "pl", "70 6C"]], "cl100": 6}, {"k": "heb", "label": "רצף עברי אקראי", "text": "שקגדכ", "o200": [[1731, "ש", "D7 A9"], [2388, "ק", "D7 A7"], [45506, "גד", "D7 92 D7 93"], [2718, "כ", "D7 9B"]], "cl100": 8}, {"k": "num", "label": "מספר ארוך", "text": "1234567", "o200": [[7633, "123", "31 32 33"], [19354, "456", "34 35 36"], [22, "7", "37"]], "cl100": 3}, {"k": "emoji", "label": "אימוג׳י", "text": "🙂", "o200": [[37459, "🙂", "F0 9F 99 82"]], "cl100": 2}], "cut": {"tf": "אפשר להחזיר מוצר תוך 14 ימים מיום קבלתו", "ta": "אפשר להחזיר מוצר תוך 14 ימ", "tb": "ים מיום קבלתו", "full": [[115864, "אפשר"], [8521, " לה"], [157253, "חז"], [6020, "יר"], [173242, " מוצר"], [113221, " תוך"], [220, " "], [1265, "14"], [129354, " ימים"], [1997, " מ"], [31295, "יום"], [5844, " ק"], [15550, "בל"], [72260, "תו"]], "a": [[115864, "אפשר"], [8521, " לה"], [157253, "חז"], [6020, "יר"], [173242, " מוצר"], [113221, " תוך"], [220, " "], [1265, "14"], [150873, " ימ"]], "b": [[2440, "ים"], [1997, " מ"], [31295, "יום"], [5844, " ק"], [15550, "בל"], [72260, "תו"]]}}, PARA={"text": "אפשר להחזיר מוצר תוך 14 ימים מיום קבלתו, כל עוד הוא באריזה המקורית. לאחר שהמוצר מתקבל במחסן, הזיכוי הכספי מועבר לכרטיס האשראי תוך 5 ימי עסקים.", "tokens": [[115864, "אפשר", "D7 90 D7 A4 D7 A9 D7 A8"], [8521, " לה", "20 D7 9C D7 94"], [157253, "חז", "D7 97 D7 96"], [6020, "יר", "D7 99 D7 A8"], [173242, " מוצר", "20 D7 9E D7 95 D7 A6 D7 A8"], [113221, " תוך", "20 D7 AA D7 95 D7 9A"], [220, " ", "20"], [1265, "14", "31 34"], [129354, " ימים", "20 D7 99 D7 9E D7 99 D7 9D"], [1997, " מ", "20 D7 9E"], [31295, "יום", "D7 99 D7 95 D7 9D"], [5844, " ק", "20 D7 A7"], [15550, "בל", "D7 91 D7 9C"], [72260, "תו", "D7 AA D7 95"], [11, ",", "2C"], [16166, " כל", "20 D7 9B D7 9C"], [56086, " עוד", "20 D7 A2 D7 95 D7 93"], [19401, " הוא", "20 D7 94 D7 95 D7 90"], [63567, " באר", "20 D7 91 D7 90 D7 A8"], [164304, "יזה", "D7 99 D7 96 D7 94"], [95845, " המק", "20 D7 94 D7 9E D7 A7"], [4394, "ור", "D7 95 D7 A8"], [6277, "ית", "D7 99 D7 AA"], [13, ".", "2E"], [55192, " לאחר", "20 D7 9C D7 90 D7 97 D7 A8"], [15625, " שה", "20 D7 A9 D7 94"], [1570, "מ", "D7 9E"], [57829, "וצר", "D7 95 D7 A6 D7 A8"], [138540, " מתק", "20 D7 9E D7 AA D7 A7"], [15550, "בל", "D7 91 D7 9C"], [116791, " במח", "20 D7 91 D7 9E D7 97"], [162205, "סן", "D7 A1 D7 9F"], [11, ",", "2C"], [35371, " הז", "20 D7 94 D7 96"], [14637, "יכ", "D7 99 D7 9B"], [11831, "וי", "D7 95 D7 99"], [27919, " הכ", "20 D7 94 D7 9B"], [2509, "ס", "D7 A1"], [48936, "פי", "D7 A4 D7 99"], [165782, " מוע", "20 D7 9E D7 95 D7 A2"], [8329, "בר", "D7 91 D7 A8"], [52425, " לכ", "20 D7 9C D7 9B"], [171743, "רטיס", "D7 A8 D7 98 D7 99 D7 A1"], [8770, " הא", "20 D7 94 D7 90"], [9951, "שר", "D7 A9 D7 A8"], [36497, "אי", "D7 90 D7 99"], [113221, " תוך", "20 D7 AA D7 95 D7 9A"], [220, " ", "20"], [20, "5", "35"], [4419, " י", "20 D7 99"], [42881, "מי", "D7 9E D7 99"], [25937, " עס", "20 D7 A2 D7 A1"], [50080, "קים", "D7 A7 D7 99 D7 9D"], [13, ".", "2E"]]};
+
+/* ---------- token chips ---------- */
+function chip(id,text,hex,hl){
+  var raw=text==null;var c=el('span','tok'+(raw?' raw':'')+(hl?' hl':''));
+  var lab=el('span','tl');
+  if(raw){lab.textContent=hex;}
+  else{var m=/^( +)([\s\S]*)$/.exec(text);if(m){lab.appendChild(el('span','sp',m[1].replace(/ /g,'·')));if(m[2])lab.appendChild(document.createTextNode(m[2]));}else lab.textContent=text;}
+  c.appendChild(lab);c.appendChild(el('small',null,String(id)));return c;
+}
+function wordBoxes(list,hlIds){ /* list of [id,text,hex] */
+  var wrap=el('div','flow'),box=null;
+  list.forEach(function(t,i){
+    var startsWord=t[1]!=null&&/^ /.test(t[1]);
+    if(!box||startsWord){box=el('span','wbox');wrap.appendChild(box);}
+    box.appendChild(chip(t[0],t[1],t[2],hlIds&&hlIds.indexOf(t[0])>-1));
+  });
+  return wrap;
+}
+
+/* 1. tokenizer examples */
+(function(){
+  var caseBy={};EDGE.cases.forEach(function(c){caseBy[c.k]=c;});
+  var EX=[
+    {l:'ימים',t:WORDS.tok.o200k_base['ימים'],s:'מילה נפוצה: יש לה שורה משלה בטבלה, ולכן היא טוקן אחד.'},
+    {l:'החזרים',t:WORDS.tok.o200k_base['החזרים'],s:'למילה השלמה אין שורה בטבלה, אז היא מורכבת משלוש חתיכות שיש להן שורות: שלושה טוקנים.'},
+    {l:'Refunds',t:WORDS.tok.o200k_base['Refunds'],s:'גם באנגלית: ל-"Refund" יש שורה, ול-"s" שורה נפרדת. שני טוקנים.'},
+    {l:'xq7#Zpl',t:caseBy.rand.o200,s:'רצף שאינו מילה: אין לו חתיכות ארוכות בטבלה, אז הוא מתפרק כמעט לתווים בודדים.'},
+    {l:'שקגדכ',t:caseBy.heb.o200,s:'אותיות עבריות אקראיות: כמעט חתיכה לכל אות.'},
+    {l:'1234567',t:caseBy.num.o200,s:'מספרים: הטוקנייזר הזה חותך אותם לקבוצות של עד שלוש ספרות.'}
+  ];
+  var pick=$('tkPick'),btns=[];
+  function show(i){
+    var e=EX[i];btns.forEach(function(b,j){b.setAttribute('aria-pressed',String(i===j));});
+    var src=$('tkSrc');src.textContent=e.l;src.setAttribute('dir','auto');
+    var cnt=el('span','count-pill',e.t.length===1?'טוקן אחד':e.t.length+' טוקנים');src.appendChild(cnt);
+    var out=$('tkOut');out.replaceChildren();out.setAttribute('dir',/^[A-Za-z0-9]/.test(e.l)?'ltr':'rtl');
+    var w=el('div','flow'),box=el('span','wbox');e.t.forEach(function(t){box.appendChild(chip(t[0],t[1],t[2]));});w.appendChild(box);out.appendChild(w);
+    $('tkSay').textContent=e.s;
+  }
+  EX.forEach(function(e,i){var b=el('button','btn',e.l);b.type='button';b.addEventListener('click',function(){show(i);});pick.appendChild(b);btns.push(b);});
+  show(1);
+
+  var co=$('cutOut');
+  [['המשפט השלם',EDGE.cut.full,[129354]],['קטע 1, נחתך אחרי "ימ"',EDGE.cut.a,[150873]],['קטע 2, מתחיל ב"ים"',EDGE.cut.b,[2440]]].forEach(function(r){
+    var row=el('div','cut-row');row.appendChild(el('span','lbl',r[0]));
+    row.appendChild(wordBoxes(r[1].map(function(x){return [x[0],x[1],''];}),r[2]));co.appendChild(row);
+  });
+})();
+
+/* 1a. sample rows of the table (real ids and pieces) */
+(function(){
+  var R=[[13,'.','סימן פיסוק'],[82,'s','אות אחת'],[1198,'ה','אות אחת'],[1265,'14','ספרות'],[25326,'רים','חלק ממילה'],[70182,'Refund','חלק ממילה'],[87173,'ימים','מילה שלמה'],[129354,' ימים','מילה שלמה, עם הרווח שלפניה'],[157253,'חז','חלק ממילה'],[173242,' מוצר','מילה שלמה, עם הרווח שלפניה']];
+  var box=$('tRows'),sel=129354;
+  function strip(id){var s=el('div','strip'),r=rnd(id);for(var i=0;i<16;i++){var c=document.createElement('i');c.style.background='hsl('+Math.floor(r()*360)+' 45% '+(40+Math.floor(r()*30))+'%)';s.appendChild(c);}return s;}
+  function render(){
+    box.replaceChildren();
+    R.forEach(function(r,i){
+      if(i>0)box.appendChild(el('div','drow gap','⋮'));
+      var row=el('button','drow pick'+(r[0]===sel?' on':''));row.type='button';row.setAttribute('aria-pressed',String(r[0]===sel));
+      row.appendChild(el('span','id',String(r[0])));row.appendChild(el('span','tk',r[1].replace(/^ /,'·')));row.appendChild(strip(r[0]));
+      row.addEventListener('click',function(){sel=r[0];render();});box.appendChild(row);
+    });
+    var r=R.filter(function(x){return x[0]===sel;})[0];
+    $('tSay').textContent='טוקן '+r[0]+' הוא שורה '+r[0]+' בטבלה. הווקטור שבה מייצג את החתיכה "'+r[1].replace(/^ /,'·')+'": '+r[2]+'.';
+  }
+  render();
+})();
+
+/* 2. dictionary table */
+(function(){
+  var NB={
+    129354:[[129352,'teries'],[129353,'_SCROLL'],[129354,' ימים'],[129355,'xbc'],[129356,'.sales']],
+    173242:[[173240,' ഒരുക്ക'],[173241,' супрацоў'],[173242,' מוצר'],[173243,' яму'],[173244,'entious']],
+    115864:[[115862,' Ciencias'],[115863,' exhaustive'],[115864,'אפשר'],[115865,' verão'],[115866,' Tiles']],
+    1265:[[1263,' स'],[1264,' je'],[1265,'14'],[1266,' пр'],[1267,'од']]
+  };
+  var ORDER=[129354,173242,115864,1265],pick=$('dPick'),btns=[];
+  function strip(id){var s=el('div','strip'),r=rnd(id);for(var i=0;i<16;i++){var c=document.createElement('i');var h=Math.floor(r()*360),l=40+Math.floor(r()*30);c.style.background='hsl('+h+' 45% '+l+'%)';s.appendChild(c);}return s;}
+  function show(id){
+    pressed(btns,'data-id',id);
+    var t=$('dTbl');t.replaceChildren();t.appendChild(el('div','drow gap','⋮'));
+    NB[id].forEach(function(r){var row=el('div','drow'+(r[0]===id?' on':''));row.appendChild(el('span','id',String(r[0])));var tk=el('span','tk',r[1].replace(/^ /,'·'));row.appendChild(tk);row.appendChild(strip(r[0]));t.appendChild(row);});
+    t.appendChild(el('div','drow gap','⋮'));
+    $('dSay').textContent='"'+NB[id][2][1].trim()+'" היא שורה '+id+'. בשורות שלידה יש חתיכות שלא קשורות אליה בכלל, ולכן מספר הטוקן לא אומר כלום על המשמעות.';
+  }
+  ORDER.forEach(function(id){var b=el('button','btn',NB[id][2][1].trim());b.type='button';b.setAttribute('data-id',id);b.addEventListener('click',function(){show(id);});pick.appendChild(b);btns.push(b);});
+  show(129354);
+})();
+
+/* 3a. training sim */
+(function(){
+  var T=[{n:'ימים',g:0},{n:'שבועות',g:0},{n:'חודשים',g:0},{n:'מכונית',g:1},{n:'אוטובוס',g:1},{n:'רכבת',g:1}];
+  var CTX=['"תוך 5 ___"','"נסעתי ב___"'],svg=$('trSvg'),step=0,pos;
+  var X0=30,Y0=20,W=300,H=220;
+  function train(){
+    var g=step%2,idx=[];T.forEach(function(t,i){if(t.g===g)idx.push(i);});
+    var m=[0,0];idx.forEach(function(i){m[0]+=pos[i][0];m[1]+=pos[i][1];});m[0]/=idx.length;m[1]/=idx.length;
+    idx.forEach(function(i){pos[i][0]+=(m[0]-pos[i][0])*0.12;pos[i][1]+=(m[1]-pos[i][1])*0.12;});
+    var c=[[0,0],[0,0]],k=[0,0];T.forEach(function(t,i){c[t.g][0]+=pos[i][0];c[t.g][1]+=pos[i][1];k[t.g]++;});
+    c.forEach(function(v,j){v[0]/=k[j];v[1]/=k[j];});
+    var dx=c[1][0]-c[0][0],dy=c[1][1]-c[0][1],d=Math.hypot(dx,dy)||1;
+    if(d<0.7)T.forEach(function(t,i){var s=t.g?1:-1;pos[i][0]+=s*dx/d*0.02;pos[i][1]+=s*dy/d*0.02;});
+    for(var a=0;a<pos.length;a++)for(var b=a+1;b<pos.length;b++){var ex=pos[b][0]-pos[a][0],ey=pos[b][1]-pos[a][1],ed=Math.hypot(ex,ey);if(ed<0.2){if(ed<1e-6){ex=0.01*(b-a);ey=0.01;ed=Math.hypot(ex,ey);}var f=(0.2-ed)/2;pos[a][0]-=ex/ed*f;pos[a][1]-=ey/ed*f;pos[b][0]+=ex/ed*f;pos[b][1]+=ey/ed*f;}}
+    pos.forEach(function(p){p[0]=Math.min(0.95,Math.max(0.05,p[0]));p[1]=Math.min(0.95,Math.max(0.05,p[1]));});
+    step++;
+  }
+  function draw(){
+    svg.replaceChildren();svg.appendChild(svgEl('rect',{x:X0,y:Y0,width:W,height:H,'class':'frame',rx:6}));
+    T.forEach(function(t,i){var x=X0+pos[i][0]*W,y=Y0+(1-pos[i][1])*H;svg.appendChild(svgEl('circle',{cx:x,cy:y,r:7,'class':'pt g'+t.g}));svgText(svg,x,y-12,t.n);});
+    var near=Math.hypot(pos[0][0]-pos[1][0],pos[0][1]-pos[1][1])<Math.hypot(pos[0][0]-pos[3][0],pos[0][1]-pos[3][1]);
+    $('trSay').textContent=step===0?'התחלה אקראית: הנקודות מפוזרות בלי סדר. "ימים" לא בהכרח קרוב ל"שבועות".':'אחרי '+step+' צעדים. '+(near?'"ימים" כבר קרוב יותר ל"שבועות" מאשר ל"מכונית". נוצרו שתי קבוצות: זמן ותחבורה.':'הנקודות מתחילות לזוז. המשיכו לאמן.');
+  }
+  function reset(){step=0;pos=T.map(function(){return [0.1+Math.random()*0.8,0.1+Math.random()*0.8];});draw();}
+  $('trStep').addEventListener('click',function(){train();draw();});
+  $('trRun').addEventListener('click',function(){for(var i=0;i<50;i++)train();draw();});
+  $('trReset').addEventListener('click',reset);
+  pos=[[0.78,0.22],[0.2,0.75],[0.55,0.85],[0.3,0.3],[0.85,0.65],[0.5,0.5]];draw();
+})();
+
+/* 4. attention (real computation on small hand-made vectors) */
+function mul(x,W){var n=W[0].length,o=new Array(n).fill(0);for(var j=0;j<n;j++)for(var i=0;i<x.length;i++)o[j]+=x[i]*W[i][j];return o;}
+function dot(a,b){var s=0;for(var i=0;i<a.length;i++)s+=a[i]*b[i];return s;}
+function attn(X,WQ,WK){var q=X.map(function(x){return WQ?mul(x,WQ):x;}),k=X.map(function(x){return WK?mul(x,WK):x;});
+  return q.map(function(qq){var ex=k.map(function(kk){return Math.exp(dot(qq,kk)*4);});var Z=ex.reduce(function(a,b){return a+b;},0);return ex.map(function(e){return e/Z;});});}
+function drawArcs(svg,words,sel,weights,opts){
+  var plain=!!(opts&&opts.words);
+  svg.replaceChildren();
+  var defs=svgEl('defs',{});svg.appendChild(defs);
+  var N=words.length,W=600,pad=60,step=(W-2*pad)/Math.max(1,N-1),Y=165;
+  var xs=words.map(function(_,i){return N===1?W/2:W-pad-i*step;});
+  var mx=Math.max.apply(null,weights);
+  words.forEach(function(w,j){
+    if(j===sel)return;var wt=weights[j];var x1=xs[sel],x2=xs[j],h=30+Math.abs(x1-x2)*0.35;
+    var p=svgEl('path',{d:'M'+x1+','+(Y-18)+' Q'+((x1+x2)/2)+','+(Y-18-h)+' '+x2+','+(Y-18),'class':'arc','stroke-width':1+wt*16,opacity:0.25+0.75*wt/mx});svg.appendChild(p);
+  });
+  var ws=weights[sel],x0=xs[sel];
+  svg.appendChild(svgEl('path',{d:'M'+(x0-14)+','+(Y-18)+' C'+(x0-34)+','+(Y-75)+' '+(x0+34)+','+(Y-75)+' '+(x0+14)+','+(Y-18),'class':'arc','stroke-width':1+ws*16,opacity:0.25+0.75*ws/mx}));
+  svgText(svg,x0,Y-70,'עצמה','muted');
+  words.forEach(function(w,i){
+    var g=svgEl('g',{tabindex:0,role:'button','aria-label':'בחירת המילה '+w,style:'cursor:pointer'});
+    var bw=Math.max(46,w.length*13+20);
+    g.appendChild(svgEl('rect',{x:xs[i]-bw/2,y:Y-17,width:bw,height:34,rx:8,'class':'wbg'+(i===sel?' on':'')}));
+    var t=svgEl('text',{x:xs[i],y:Y+5,'font-size':'16','font-weight':i===sel?'700':'500'});t.textContent=w;g.appendChild(t);
+    var pc=svgEl('text',{x:xs[i],y:Y+40,'class':'wpct'+(weights[i]>=0.3?' hi':'')});pc.textContent=Math.round(weights[i]*100)+'%';g.appendChild(pc);
+    g.setAttribute('data-i',i);svg.appendChild(g);
+  });
+}
+/* 4x. full worked example: every number is computed here from steps 1 and 2 */
+(function(){
+  var W=['הספר','נפל','כי','הוא','כבד'];
+  var X=[[2.0,0.2,0.1,0.5,0.1],[0.1,0.3,2.0,0.2,0.6],[0.3,0.2,0.3,0.1,0.1],[0.2,2.0,0.1,0.3,0.2],[0.4,0.1,1.6,0.1,0.5]];
+  var R={Q:[[1.2,0.1,0.3],[1.5,0.2,0.1],[0.6,0.1,1.0],[0.2,0.0,0.1],[0.1,0.2,0.0]],K:[[1.0,0.2,0.1],[0.1,0.9,0.2],[0.2,0.1,0.8],[0.3,0.1,0.0],[0.0,0.2,0.3]],V:[[0.6,0.2,-0.3],[0.1,0.8,0.2],[0.3,-0.1,0.9],[0.2,0.1,0.0],[0.1,0.0,0.3]]};
+  var NIN=5;
+  var D=3,SQ=Math.sqrt(D);
+  function m(x,M){var o=[0,0,0];for(var j=0;j<3;j++)for(var i=0;i<NIN;i++)o[j]+=x[i]*M[i][j];return o;}
+  function f(x,d){d=d==null?2:d;var s=x.toFixed(d);return /^-0\.?0*$/.test(s)?(0).toFixed(d):s;}
+  function fp(x,d){var s=f(x,d);return s.charAt(0)==='-'?'('+s+')':s;}
+  function v3(v){return '('+v.map(function(x){return f(x);}).join(', ')+')';}
+  function eq(lab,txt,strong){var d=el('div','cm-r');d.appendChild(el('span','lab',lab));var e=el('span','eq'+(strong?' strong':''),txt);e.setAttribute('dir','ltr');d.appendChild(e);return d;}
+  var Q=X.map(function(x){return m(x,R.Q);}),K=X.map(function(x){return m(x,R.K);}),V=X.map(function(x){return m(x,R.V);});
+  var S=Q.map(function(q){return K.map(function(k){return (q[0]*k[0]+q[1]*k[1]+q[2]*k[2])/SQ;});});
+  var A=S.map(function(s){var e=s.map(Math.exp),Z=e.reduce(function(a,b){return a+b;},0);return e.map(function(x){return x/Z;});});
+  function table(id,head,rows,hlRow){var t=$(id);t.replaceChildren();var th=document.createElement('thead'),hr=document.createElement('tr');head.forEach(function(h){hr.appendChild(el('th',null,h));});th.appendChild(hr);t.appendChild(th);
+    var tb=document.createElement('tbody');rows.forEach(function(r,i){var tr=el('tr',i===hlRow?'hl-row':null);r.forEach(function(c,k){var td=el('td',k===0?null:'n');if(c&&c.nodeType)td.appendChild(c);else td.textContent=c;tr.appendChild(td);});tb.appendChild(tr);});t.appendChild(tb);return t;}
+  /* step 1 */
+  table('fxX',['מילה','מספר 1','מספר 2','מספר 3','מספר 4','מספר 5'],W.map(function(w,i){return [w].concat(X[i].map(function(x){return f(x,1);}));}));
+  /* step 2 */
+  var wbox=$('fxW');[['Q','המתכון של Q'],['K','המתכון של K'],['V','המתכון של V']].forEach(function(r){
+    var b=el('div','mat');b.appendChild(el('div','mat-h',r[1]));var g=el('div','mat-g m35');['','עמ׳ 1','עמ׳ 2','עמ׳ 3'].forEach(function(c){g.appendChild(el('span','ch',c));});R[r[0]].forEach(function(row,ri){g.appendChild(el('span','rh','× מס׳ '+(ri+1)));row.forEach(function(x){g.appendChild(el('span','num',f(x,1)));});});b.appendChild(g);wbox.appendChild(b);});
+  /* step 3 */
+  var cv=$('fxCalcV');
+  for(var j=0;j<3;j++){var parts=[];for(var i=0;i<NIN;i++)parts.push(fp(X[0][i],1)+'×'+fp(R.V[i][j],1));cv.appendChild(eq('מספר '+(j+1)+' של V (עמודה '+(j+1)+' במתכון)',parts.join(' + ')+' = '+f(V[0][j])));}
+  cv.appendChild(eq('V של "הספר"',v3(V[0]),true));
+  table('fxQKV',['מילה','Q','K','V'],W.map(function(w,i){return [w,v3(Q[i]),v3(K[i]),v3(V[i])];}));
+  /* steps 4-7 for the selected word */
+  var sel=3,btns=[];
+  W.forEach(function(w,i){var b=el('button','btn',w);b.type='button';b.addEventListener('click',function(){sel=i;render();});$('fxPick').appendChild(b);btns.push(b);});
+  function render(){
+    btns.forEach(function(b,i){b.setAttribute('aria-pressed',String(i===sel));});
+    var w=W[sel],q=Q[sel];
+    $('fxH4').textContent='ציונים: ה-Q של "'+w+'" מול ה-K של כל מילה';
+    table('fxS',['מול ה-K של','החישוב: Q × K, מקום מול מקום','סכום','חלקי 1.73'],W.map(function(w2,j){var k=K[j];var raw=q[0]*k[0]+q[1]*k[1]+q[2]*k[2];
+      return [w2,fp(q[0])+'×'+fp(k[0])+' + '+fp(q[1])+'×'+fp(k[1])+' + '+fp(q[2])+'×'+fp(k[2]),f(raw),f(raw/SQ)];}));
+    var e=S[sel].map(Math.exp),Z=e.reduce(function(a,b){return a+b;},0);
+    var rows=W.map(function(w2,j){return [w2,f(S[sel][j]),f(e[j]),f(e[j])+' ÷ '+f(Z)+' = '+Math.round(A[sel][j]*100)+'%'];});
+    rows.push(['סכום','',f(Z),'100%']);
+    table('fxP',['מילה','ציון','e בחזקת הציון','חלקי הסכום'],rows);
+    var t=table('fxA',['מקבלת וקטור חדש ↓ / ה-V של ←'].concat(W),W.map(function(w2,i){return [w2].concat(A[i].map(function(a){return Math.round(a*100)+'%';}));}),sel);
+    Array.prototype.forEach.call(t.querySelectorAll('tbody tr'),function(tr,i){Array.prototype.forEach.call(tr.querySelectorAll('td.n'),function(td,j){td.style.background='color-mix(in srgb, var(--accent) '+Math.round(A[i][j]*80)+'%, transparent)';if(A[i][j]>=0.45)td.classList.add('strong');});});
+    $('fxH7').textContent='הווקטור החדש של "'+w+'"';
+    var out=[0,0,0],box=$('fxOut');box.replaceChildren();
+    for(var c=0;c<3;c++){var parts=[];for(var j=0;j<5;j++){out[c]+=A[sel][j]*V[j][c];parts.push(Math.round(A[sel][j]*100)+'%×'+fp(V[j][c]));}
+      box.appendChild(eq('מספר '+(c+1),parts.join(' + ')+' = '+f(out[c])));}
+    box.appendChild(eq('הווקטור החדש של "'+w+'"',v3(out),true));
+    var top=0;A[sel].forEach(function(a,j){if(a>A[sel][top])top=j;});
+    var say;
+    if(sel===3)say='בשורה של "הוא", '+Math.round(A[3][0]*100)+'% מהמשקל על "הספר". לכן הווקטור החדש שלו '+v3(out)+' קרוב מאוד ל-V של "הספר" '+v3(V[0])+', ורחוק מה-V של "הוא" עצמו '+v3(V[3])+'. אחרי השכבה הזו, "הוא" נושא את המשמעות של הספר.';
+    else if(sel===0)say='בשורה של "הספר", '+Math.round(A[0][0]*100)+'% מהמשקל על "הספר" עצמו, ורק '+Math.round(A[0][3]*100)+'% על "הוא". "הספר" מובן בלי "הוא", ולכן הווקטור החדש שלו נשאר קרוב ל-V שלו עצמו. זה הכיוון השני של אותו זוג.';
+    else say='המשקל הגבוה ביותר בשורה של "'+w+'" הוא של "'+W[top]+'" ('+Math.round(A[sel][top]*100)+'%), ולכן הווקטור החדש שלה בנוי בעיקר מה-V של "'+W[top]+'".';
+    $('fxSay').textContent=say;
+  }
+  render();
+})();
+
+/* 4a. attention gallery (hand-set amounts, for illustration) */
+(function(){
+  var G=[
+    {b:'למי "הוא" מתייחס',p:[
+      {w:['הספר','נפל','כי','הוא','כבד'],t:3,a:[0.62,0.06,0.04,0.12,0.16],s:'"הספר" מקבל משקל גדול בווקטור החדש של "הוא", כי "הוא" מתייחס לספר: הספר הוא שכבד.'},
+      {w:['הילד','הפיל','את','הספר','כי','הוא','מיהר'],t:5,a:[0.58,0.1,0.02,0.06,0.04,0.1,0.1],s:'כאן "הספר" מקבל משקל קטן. "הוא" מתייחס לילד, כי ילד יכול למהר וספר לא. לכן "הילד" מקבל משקל גדול.'}
+    ]},
+    {b:'"ספר": קריאה או תספורת',p:[
+      {w:['קראתי','ספר','מעניין','בחופשה'],t:1,a:[0.42,0.2,0.3,0.08],s:'"קראתי" ו"מעניין" מקבלים משקל גדול בווקטור החדש של "ספר". הם אלה שקובעים שמדובר בספר שקוראים.'},
+      {w:['הספר','גזר','לי','את','השיער'],t:0,a:[0.2,0.34,0.04,0.02,0.4],s:'במשפט הזה "גזר" ו"השיער" מקבלים משקל גדול, והם קובעים שמדובר במי שמסתפרים אצלו. "לי" ו"את" לא עוזרים להבין, ולכן מקבלים משקל קטן.'}
+    ]},
+    {b:'"כבד": משקל או איבר',p:[
+      {w:['התיק','הזה','כבד','מדי','להרים'],t:2,a:[0.38,0.05,0.17,0.08,0.32],s:'"התיק" ו"להרים" מקבלים משקל גדול בווקטור החדש של "כבד". הם מראים שמדובר במשקל.'},
+      {w:['הרופא','בדק','את','הכבד','שלי'],t:3,a:[0.45,0.25,0.03,0.17,0.1],s:'כאן "הרופא" ו"בדק" מקבלים משקל גדול, והם מראים שמדובר באיבר בגוף. אותה מילה, וקטור חדש אחר לגמרי.'}
+    ]},
+    {b:'מילים שלא עוזרות',p:[
+      {w:['החולצה','הכחולה','שקניתי','אתמול','התכווצה'],t:4,a:[0.6,0.08,0.06,0.04,0.22],s:'בווקטור החדש של "התכווצה", "החולצה" מקבלת משקל גדול, כי היא מה שהתכווץ. "הכחולה" ו"אתמול" לא חשובות כדי להבין מה קרה, ולכן מקבלות משקל קטן.'},
+      {w:['החולצה','הכחולה','שקניתי','אתמול','התכווצה'],t:1,a:[0.66,0.18,0.06,0.04,0.06],s:'אותו משפט, אבל עכשיו מתעדכנת "הכחולה". בשבילה "החולצה" חשובה מאוד, כי היא מה שכחול. אותן מילים מקבלות משקלים אחרים אצל כל מילה במשפט.'}
+    ]}
+  ];
+  var pick=$('gPick'),out=$('gOut'),gi=0,btns=[];
+  G.forEach(function(g,i){var b=el('button','btn',g.b);b.type='button';b.addEventListener('click',function(){gi=i;render();});pick.appendChild(b);btns.push(b);});
+  function level(x){return x>=0.3?'הרבה':x>=0.12?'בינוני':'מעט';}
+  function render(){
+    btns.forEach(function(b,i){b.setAttribute('aria-pressed',String(i===gi));});out.replaceChildren();
+    G[gi].p.forEach(function(p,k){
+      var card=el('div','g-card');
+      card.appendChild(el('div','g-h',(k===0?'משפט א':'משפט ב')+': "'+p.w.join(' ')+'"'));
+      var sc=el('div','scroll-x');var svg=svgEl('svg',{'class':'viz arcs',viewBox:'0 0 600 225',role:'img','aria-label':'קשתות מהמילה '+p.w[p.t]+' אל שאר המילים'});sc.appendChild(svg);card.appendChild(sc);
+      drawArcs(svg,p.w,p.t,p.a,{words:true});
+      var legend=el('div','g-legend');
+      p.w.forEach(function(w,j){if(j===p.t)return;var it=el('span','g-it lv-'+level(p.a[j]));it.appendChild(el('b',null,w));it.appendChild(document.createTextNode(' '+Math.round(p.a[j]*100)+'% · '+level(p.a[j])));legend.appendChild(it);});
+      card.appendChild(legend);card.appendChild(el('p','say',p.s));out.appendChild(card);
+    });
+  }
+  render();
+})();
+
+/* 4d. symmetric example + K/V features (hand-set values, for illustration) */
+(function(){
+  var w=['הילדים','הלכו','לבית','ספר','חדש'];
+  drawArcs($('symSvg1'),w,2,[0.05,0.15,0.3,0.45,0.05]);
+  drawArcs($('symSvg2'),w,3,[0.04,0.06,0.48,0.32,0.1]);
+})();
+
+/* 5. paragraph -> one vector (token ids are real; vector numbers are illustrative, the averaging is real) */
+(function(){
+  var toks=PARA.tokens,N=toks.length,text=PARA.text,D=8;
+  var TOPIC=[0.7,-0.5,0.3,0.8,-0.2,0.1,-0.7,0.4];
+  var base=toks.map(function(t){var r=rnd(t[0]);return TOPIC.map(function(c){return Math.max(-1,Math.min(1,0.6*c+0.9*(r()*2-1)));});});
+  var mixed=base.map(function(v,i){var n=new Array(D).fill(0),ws=0;for(var j=0;j<N;j++){var w=Math.exp(-Math.abs(i-j)/3);ws+=w;for(var d=0;d<D;d++)n[d]+=w*base[j][d];}return v.map(function(x,d){return 0.4*x+0.6*n[d]/ws;});});
+  var pooled=new Array(D).fill(0);mixed.forEach(function(v){v.forEach(function(x,d){pooled[d]+=x/N;});});
+  function f2(x){var s=x.toFixed(2);return s==='-0.00'?'0.00':s;}
+  function fp(x){var s=f2(x);return s.charAt(0)==='-'?'('+s+')':s;}
+  function col(x){var k=Math.round(Math.min(1,Math.abs(x))*85);return 'color-mix(in srgb, var('+(x>=0?'--g0':'--g1')+') '+k+'%, var(--surface-2))';}
+  var STEPS=[
+    {t:'טקסט',c:'1',k:'פסקה אחת',d:'הפסקה, כמו שהיא כתובה במסמך.'},
+    {t:'חתיכות',c:String(N),k:'חתיכות טקסט',d:'הטוקנייזר מפרק את הפסקה לחתיכות שיש להן שורות בטבלה (פרק 2).'},
+    {t:'טוקנים',c:String(N),k:'מספרי שורות',d:'כל חתיכה מוחלפת במספר השורה שלה בטבלה. זה מה שנכנס למודל.'},
+    {t:'וקטורים מהטבלה',c:String(N),k:'וקטורים',d:'לכל טוקן נשלף הווקטור שלו מהטבלה (פרק 1). בתמונה כל שורה היא וקטור של טוקן אחד (54 שורות), וכל עמודה היא מספר אחד בווקטור (כאן 8, במקום מאות). הצבע מראה את הערך: כחול-ירקרק לחיובי, כתום לשלילי, וככל שהצבע חזק יותר, המספר גדול יותר.'},
+    {t:'אטנשן',c:String(N),k:'וקטורים עם הקשר',d:'כל טוקן מקבל וקטור חדש: ממוצע משוקלל של ה-V של כל הטוקנים, לפי המשקלים שלו (פרק 4). עדיין יש 54 שורות, אבל כל שורה כבר מכילה משהו מהשורות שקשורות אליה. השוו לשלב הקודם: השורות נעשו דומות יותר לשכנות שלהן.'},
+    {t:'ממוצע לווקטור אחד',c:'1',k:'וקטור לפסקה',d:'ממוצע רגיל, לא משוקלל: בכל עמודה מחברים את המספרים של כל 54 השורות ומחלקים ב-54. כל טוקן נכנס באותו משקל בדיוק, 1 חלקי 54, בערך 1.9%. בניגוד לאטנשן, כאן אין משקלים שונים, ואין כלל שנלמד. השורה שיוצאת היא הווקטור של הפסקה, וזה מה שנשמר ב-RAG. לחצו על עמודה כדי לראות את החישוב שלה.'}
+  ];
+  var list=$('pSteps'),panel=$('pPanel'),cur=0,btns=[],selCol=0;
+  STEPS.forEach(function(s,i){var li=el('li');var b=el('button','btn',(i+1)+'. '+s.t);b.type='button';b.addEventListener('click',function(){go(i);});li.appendChild(b);list.appendChild(li);btns.push(b);});
+  function grid(rows,hl){
+    var wrap=el('div','mtx-wrap');
+    var head=el('div','mtx-cols');for(var d=0;d<D;d++)head.appendChild(el('span',null,String(d+1)));wrap.appendChild(head);
+    var g=el('div','mtx');
+    rows.forEach(function(v,i){v.forEach(function(x,d){var c=document.createElement('i');c.style.background=col(x);if(hl!=null&&d!==hl)c.className='dim';c.title=(toks[i][1]||'')+' · '+f2(x);g.appendChild(c);});});
+    wrap.appendChild(g);
+    var side=el('div','mtx-side',N+' שורות, אחת לכל טוקן');wrap.appendChild(side);
+    return wrap;
+  }
+  function go(i){
+    cur=Math.max(0,Math.min(STEPS.length-1,i));btns.forEach(function(b,j){b.setAttribute('aria-pressed',String(j===cur));});
+    var s=STEPS[cur];panel.replaceChildren();
+    var h=el('div','panel-head');h.appendChild(el('span','panel-count',s.c));h.appendChild(el('span','panel-kind',s.k));panel.appendChild(h);
+    panel.appendChild(el('p',null,s.d));
+    if(cur===0)panel.appendChild(el('p','src-text',text));
+    if(cur===1)panel.appendChild(wordBoxes(toks));
+    if(cur===2){var dd=el('div','ids');toks.forEach(function(t){dd.appendChild(el('span',null,String(t[0])));});panel.appendChild(dd);}
+    if(cur===3)panel.appendChild(grid(base));
+    if(cur===4)panel.appendChild(grid(mixed));
+    if(cur===5){
+      panel.appendChild(grid(mixed,selCol));
+      panel.appendChild(el('div','mtx-arrow','↓ ממוצע של כל עמודה ↓'));
+      var res=el('div','mtx-res');
+      pooled.forEach(function(x,d){var bt=el('button','mtx-cell'+(d===selCol?' on':''));bt.type='button';bt.style.background=col(x);bt.appendChild(el('span',null,f2(x)));bt.setAttribute('aria-label','עמודה '+(d+1)+': '+f2(x));bt.addEventListener('click',function(){selCol=d;go(5);});res.appendChild(bt);});
+      panel.appendChild(res);
+      var colv=mixed.map(function(v){return v[selCol];}),sum=colv.reduce(function(a,b){return a+b;},0);
+      var calc=el('div','cm-r');calc.appendChild(el('span','lab','עמודה '+(selCol+1)+': מחברים את 54 המספרים שבעמודה ומחלקים ב-54'));
+      var eq=el('span','eq','('+fp(colv[0])+' + '+fp(colv[1])+' + '+fp(colv[2])+' + … + '+fp(colv[N-1])+') ÷ '+N+' = '+f2(sum)+' ÷ '+N+' = '+f2(pooled[selCol]));eq.setAttribute('dir','ltr');calc.appendChild(eq);
+      panel.appendChild(calc);
+    }
+    $('pPrev').disabled=cur===0;$('pNext').disabled=cur===STEPS.length-1;
+  }
+  $('pPrev').addEventListener('click',function(){go(cur-1);});$('pNext').addEventListener('click',function(){go(cur+1);});
+  go(0);
+})();
+
+/* 5b. contrastive training illustration (arrows; directions hand-set) */
+(function(){
+  var svg=$('ctSvg'),btns=Array.prototype.slice.call(document.querySelectorAll('#ctPick [data-c]')),m='before',rad=Math.PI/180,O=[200,210],L=120;
+  var S={before:{q:110,ok:40,n1:125,n2:160},after:{q:48,ok:40,n1:135,n2:170}};
+  function tip(a,r){return [O[0]+L*r*Math.cos(a*rad),O[1]-L*r*Math.sin(a*rad)];}
+  function draw(){
+    pressed(btns,'data-c',m);svg.replaceChildren();var s=S[m];
+    svg.appendChild(svgEl('line',{x1:20,y1:O[1],x2:380,y2:O[1],'class':'axis',opacity:0.4}));
+    [['ok','הקטע שעונה','vec-a',0.95],['n1','קטע לא קשור','vec-dim',0.85],['n2','קטע לא קשור','vec-dim',0.8]].forEach(function(r){var p=tip(s[r[0]],r[3]);svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:p[0],y2:p[1],'class':r[2]}));var lp=r[0]==='ok'?(function(t){return [t[0]+62,t[1]+30];})(tip(s.ok,r[3])):tip(s[r[0]],r[3]+0.3);svgText(svg,lp[0],lp[1]-4,r[1]);svgText(svg,lp[0],lp[1]+13,'קוסינוס: \u2066'+Math.cos((s[r[0]]-s.q)*rad).toFixed(2)+'\u2069','muted');});
+    var qp=tip(s.q,1.0);svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:qp[0],y2:qp[1],'class':'vec-b'}));svg.appendChild(svgEl('line',{x1:310,y1:20,x2:340,y2:20,'class':'vec-b'}));var t=svgText(svg,375,25,'השאלה');t.setAttribute('font-weight','700');
+    $('ctSay').textContent=m==='before'?'לפני האימון: החץ של השאלה מצביע רחוק מהקטע שעונה עליה, והקוסינוס איתו נמוך. דווקא עם קטע לא קשור הקוסינוס גבוה יותר.':'אחרי האימון: אותה שאלה ואותם קטעים, אבל עכשיו החץ של השאלה מצביע כמעט לאותו כיוון כמו הקטע שעונה עליה, והקוסינוס איתו גבוה. עם הקטעים האחרים הוא נמוך. זה מה שהאימון לימד את הטבלה ואת שכבות האטנשן.';
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){m=b.getAttribute('data-c');draw();});});
+  draw();
+})();
+
+/* 6a. search by cosine (2-D arrows, hand-set directions; cosine computed for real) */
+(function(){
+  var C=[
+    {t:'ניתן לבטל הזמנה ולהחזיר מוצר תוך 14 ימים מרגע קבלתו.',l:'החזרת מוצר',a:95,r:0.9},
+    {t:'לאחר אישור ההחזרה, הזיכוי חוזר לכרטיס האשראי תוך 5 ימי עסקים.',l:'זיכוי כספי',a:72,r:1.0},
+    {t:'משלוח רגיל מגיע תוך 3 עד 5 ימי עסקים. שליח מהיר מגיע למחרת.',l:'משלוח',a:38,r:0.8},
+    {t:'כדי לאפס סיסמה, לחצו על "שכחתי סיסמה" במסך ההתחברות.',l:'סיסמה',a:165,r:0.85},
+    {t:'נציגי שירות הלקוחות זמינים בטלפון ובצ׳אט בימים א׳–ה׳.',l:'שירות לקוחות',a:130,r:0.95},
+    {t:'חיוב כרטיס האשראי מתבצע בעת אישור ההזמנה. החשבונית נשלחת במייל.',l:'חיוב וחשבונית',a:12,r:0.9}
+  ];
+  var Q=[
+    {t:'כמה זמן עד שאקבל את הכסף אחרי שהחזרתי מוצר?',a:80},
+    {t:'שכחתי את הסיסמה, איך נכנסים?',a:160},
+    {t:'מתי החבילה מגיעה?',a:44},
+    {t:'אפשר לדבר עם נציג בטלפון?',a:126}
+  ];
+  var qi=0,k=2,svg=$('sSvg'),qBtns=[],kBtns=[],rad=Math.PI/180,O=[210,225],L=170;
+  Q.forEach(function(q,i){var b=el('button','btn','"'+q.t+'"');b.type='button';b.addEventListener('click',function(){qi=i;draw();});$('sQ').appendChild(b);qBtns.push(b);});
+  [1,2,3].forEach(function(n){var b=el('button','btn',String(n));b.type='button';b.setAttribute('data-k',n);b.addEventListener('click',function(){k=n;draw();});$('sK').appendChild(b);kBtns.push(b);});
+  function tip(a,r){return [O[0]+L*r*Math.cos(a*rad),O[1]-L*r*Math.sin(a*rad)];}
+  function draw(){
+    qBtns.forEach(function(b,i){b.setAttribute('aria-pressed',String(i===qi));});pressed(kBtns,'data-k',k);
+    var q=Q[qi];
+    var order=C.map(function(c,i){return {i:i,c:Math.cos((c.a-q.a)*rad)};}).sort(function(x,y){return y.c-x.c;});
+    var chosen=order.slice(0,k).map(function(o){return o.i;});
+    svg.replaceChildren();
+    svg.appendChild(svgEl('line',{x1:20,y1:O[1],x2:400,y2:O[1],'class':'axis',opacity:0.4}));
+    C.forEach(function(c,i){var on=chosen.indexOf(i)>-1,p=tip(c.a,c.r);
+      svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:p[0],y2:p[1],'class':on?'vec-a':'vec-dim'}));
+      var lp=tip(c.a,c.r+0.16);var tx=svgText(svg,lp[0],lp[1]+4,c.l,on?null:'muted');if(on)tx.setAttribute('font-weight','700');});
+    var qp=tip(q.a,1.05);svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:qp[0],y2:qp[1],'class':'vec-b'}));
+    svg.appendChild(svgEl('line',{x1:330,y1:20,x2:360,y2:20,'class':'vec-b'}));var lg=svgText(svg,395,25,'השאלה');lg.setAttribute('font-weight','700');
+    var hits=$('sHits');hits.replaceChildren();
+    order.forEach(function(o,r){var li=el('li','hit'+(r<k?' sent':''));li.appendChild(el('span','cos',o.c.toFixed(2)));var s=el('span',null,C[o.i].t);if(r<k)s.appendChild(el('span','badge','נשלח למודל'));li.appendChild(s);hits.appendChild(li);});
+  }
+  draw();
+})();
+
+/* 6b. angle, law of cosines, cosine formula (real arithmetic on the drawn arrows) */
+(function(){
+  var svg=$('cSvg'),ang=$('cAng'),len=$('cLen'),O=[130,185],L=95,base=15,rad=Math.PI/180;
+  function f2(x){var s=x.toFixed(2);return s==='-0.00'?'0.00':s;}
+  function fp(x){var s=f2(x);return s.charAt(0)==='-'?'('+s+')':s;}
+  function draw(){
+    var t=+ang.value,lb=+len.value;svg.replaceChildren();
+    var A=[Math.cos(base*rad),Math.sin(base*rad)],B=[lb*Math.cos((base+t)*rad),lb*Math.sin((base+t)*rad)];
+    function px(v){return [O[0]+v[0]*L,O[1]-v[1]*L];}
+    var pa=px(A),pb=px(B),r=32;
+    var s0=[O[0]+r*Math.cos(base*rad),O[1]-r*Math.sin(base*rad)],s1=[O[0]+r*Math.cos((base+t)*rad),O[1]-r*Math.sin((base+t)*rad)];
+    if(t>0)svg.appendChild(svgEl('path',{d:'M'+O[0]+','+O[1]+' L'+s0[0]+','+s0[1]+' A'+r+','+r+' 0 0 0 '+s1[0]+','+s1[1]+' Z','class':'wedge'}));
+    svg.appendChild(svgEl('line',{x1:pa[0],y1:pa[1],x2:pb[0],y2:pb[1],'class':'side-c'}));
+    svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:pa[0],y2:pa[1],'class':'vec-a'}));
+    svg.appendChild(svgEl('line',{x1:O[0],y1:O[1],x2:pb[0],y2:pb[1],'class':'vec-b'}));
+    svgText(svg,pa[0]+4,pa[1]+20,'שאלה (a)');svgText(svg,pb[0],pb[1]-9,'קטע (b)');
+    var mc=[(pa[0]+pb[0])/2,(pa[1]+pb[1])/2];if(t>3)svgText(svg,mc[0]+10,mc[1]-4,'c','muted');
+    var mid=(base+t/2)*rad;if(t>8)svgText(svg,O[0]+46*Math.cos(mid),O[1]-46*Math.sin(mid)+4,'θ');
+    var a=1,b=lb,c2=(A[0]-B[0])*(A[0]-B[0])+(A[1]-B[1])*(A[1]-B[1]),cs=Math.cos(t*rad),dot=A[0]*B[0]+A[1]*B[1];
+    $('cNeedle').style.right=((1-cs)/2*100)+'%';
+    $('cSay').textContent='הזווית: '+t+'°. '+(t<20?'כמעט אותו כיוון: הקטע דומה מאוד לשאלה.':t<60?'כיוון קרוב: הקטע קשור לשאלה.':t<=100?'כמעט ניצבים: הקטע לא קשור לשאלה.':'כיוונים מנוגדים.');
+    var m=$('cMath');m.replaceChildren();
+    function line(h,txt){m.appendChild(el('div','cm-h',h));var d=el('div','cm-l');d.innerHTML=txt;m.appendChild(d);}
+    line('משפט הקוסינוסים, עם האורכים שבציור','c² = a² + b² − 2·a·b·cos θ &nbsp;→&nbsp; '+f2(c2)+' = '+f2(a*a)+' + '+f2(b*b)+' − 2·'+f2(a)+'·'+f2(b)+'·'+fp(cs));
+    line('הנוסחה, עם המספרים של שני הווקטורים','A = ('+f2(A[0])+', '+f2(A[1])+') &nbsp; B = ('+f2(B[0])+', '+f2(B[1])+')<br>cos θ = (A·B) / (|A|·|B|) = ('+fp(A[0])+'·'+fp(B[0])+' + '+fp(A[1])+'·'+fp(B[1])+') / ('+f2(a)+'·'+f2(b)+') = <b>'+f2(dot/(a*b))+'</b>');
+  }
+  ang.addEventListener('input',draw);len.addEventListener('input',draw);draw();
+})();
+
+/* 8. chunk lab: where the cuts fall, the stored chunks, and what reaches the model */
+(function(){
+  var DOC='מדיניות החזרות. אפשר להחזיר מוצר תוך 14 ימים מיום קבלתו, כל עוד הוא באריזה המקורית. לאחר שהמוצר מתקבל במחסן, הזיכוי הכספי מועבר לכרטיס האשראי תוך 5 ימי עסקים. מוצרים שהותאמו אישית אינם ניתנים להחזרה. משלוח חוזר הוא על חשבון הלקוח, אלא אם המוצר הגיע פגום.';
+  var KEY='לאחר שהמוצר מתקבל במחסן, הזיכוי הכספי מועבר לכרטיס האשראי תוך 5 ימי עסקים.',KS=DOC.indexOf(KEY),KE=KS+KEY.length;
+  var FACT='תוך 5 ימי עסקים',FS=DOC.indexOf(FACT),FE=FS+FACT.length;
+  var S=[],re=/[^.!?]+(?:[.!?]+|$)\s*/g,m;while((m=re.exec(DOC))!==null){if(!m[0])break;S.push({start:m.index,end:m.index+m[0].length});}
+  var mode='fixed',btns=Array.prototype.slice.call(document.querySelectorAll('#chMode [data-m]')),size=$('chSize');
+  function fixed(sz){var out=[],st=0;while(st<DOC.length){var en=Math.min(DOC.length,st+sz);out.push({start:st,end:en});st=en;}return out;}
+  function sents(sz){var out=[],i=0;while(i<S.length){var j=i;while(j+1<S.length&&S[j+1].end-S[i].start<=sz)j++;out.push({start:S[i].start,end:S[j].end});i=j+1;}return out;}
+  /* paint a slice of the document with the answer highlight and the key fact underlined */
+  function paint(node,a,b){
+    var marks=[a,b,KS,KE,FS,FE].filter(function(x){return x>=a&&x<=b;}).sort(function(x,y){return x-y;});
+    var pts=[a];marks.forEach(function(x){if(pts[pts.length-1]!==x)pts.push(x);});if(pts[pts.length-1]!==b)pts.push(b);
+    for(var i=0;i<pts.length-1;i++){var s=pts[i],e=pts[i+1];if(e<=s)continue;var txt=DOC.slice(s,e);
+      var inK=s>=KS&&e<=KE,inF=s>=FS&&e<=FE;
+      if(inK){var mk=el('mark');if(inF)mk.appendChild(el('b',null,txt));else mk.textContent=txt;node.appendChild(mk);}
+      else node.appendChild(document.createTextNode(txt));}
+  }
+  function cutMark(){return el('span','cut','✂');}
+  function render(){
+    pressed(btns,'data-m',mode);$('chSizeO').textContent=size.value;
+    var ch=mode==='fixed'?fixed(+size.value):sents(+size.value);
+    /* step 1: the whole document with cut marks */
+    /* which chunk would be returned: the one holding most of the answer sentence */
+    var best=0,bestOv=-1;ch.forEach(function(c,i){var ov=Math.max(0,Math.min(c.end,KE)-Math.max(c.start,KS));if(ov>bestOv){bestOv=ov;best=i;}});
+    var doc=$('chDoc');doc.replaceChildren();var cb=ch[best];
+    function hidden(a,b){var h=el('span','hid');h.textContent=DOC.slice(a,b);h.setAttribute('aria-label','טקסט שלא מגיע למודל');doc.appendChild(h);}
+    if(cb.start>0){hidden(0,cb.start);doc.appendChild(cutMark());}
+    paint(doc,cb.start,cb.end);
+    if(cb.end<DOC.length){doc.appendChild(cutMark());hidden(cb.end,DOC.length);}
+    /* step 2: the stored chunks */
+    var out=$('chOut');out.replaceChildren();
+    ch.forEach(function(c,i){
+      var box=el('div','chunk'+(i===best?' picked':''));box.style.background='var(--c'+((i%6)+1)+')';
+      var h=el('div','chunk-h');h.appendChild(el('span',null,'קטע '+(i+1)+' · '+DOC.slice(c.start,c.end).trim().length+' תווים'));if(i===best)h.appendChild(el('span','pk','← זה מה שהחיפוש מחזיר'));box.appendChild(h);
+      var t=el('div');var midStart=i>0&&!/\s$/.test(DOC.slice(c.start-1,c.start))&&!/^\s/.test(DOC.slice(c.start,c.start+1));var cutStart=i>0;var cutEnd=i<ch.length-1;
+      if(cutStart)t.appendChild(cutMark());paint(t,c.start,c.end);if(cutEnd)t.appendChild(cutMark());
+      box.appendChild(t);out.appendChild(box);
+    });
+    /* step 3: what the model gets */
+    var c=ch[best],pr=$('chPrompt');pr.replaceChildren();
+    pr.appendChild(el('span','pl','הקטע שמצורף לשאלה:'));var body=el('div');paint(body,c.start,c.end);pr.appendChild(body);
+    pr.appendChild(el('span','pl','השאלה:'));pr.appendChild(el('div',null,'כמה זמן עד שהכסף חוזר אליי?'));
+    var hasKey=c.start<=KS&&c.end>=KE,hasFact=c.start<=FS&&c.end>=FE;
+    var st=$('chStatus');
+    if(hasKey){st.className='status ok';st.textContent='✓ המשפט שעונה על השאלה מגיע למודל בשלמותו, כולל "תוך 5 ימי עסקים". המודל יכול לענות נכון.';}
+    else if(hasFact){st.className='status bad';st.textContent='✗ "תוך 5 ימי עסקים" מגיע למודל, אבל תחילת המשפט נחתכה ונשארה בקטע אחר. המודל לא יודע בוודאות שהזמן הזה שייך לזיכוי הכספי.';}
+    else{st.className='status bad';st.textContent='✗ המשפט נחתך, והחלק עם "תוך 5 ימי עסקים" נשאר בקטע אחר שלא נשלח. המודל רואה שיש זיכוי, אבל לא כמה זמן הוא לוקח, ולכן לא יכול לענות.';}
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){mode=b.getAttribute('data-m');render();});});
+  size.addEventListener('input',render);render();
+})();
+
+/* 9. reranker */
+(function(){
+  var IT=[
+    {t:'מוצרים שהותאמו אישית אינם ניתנים להחזרה.',v:1,r:4},
+    {t:'אפשר להחזיר מוצר תוך 14 ימים מיום קבלתו.',v:2,r:2},
+    {t:'הזיכוי הכספי מועבר לכרטיס האשראי תוך 5 ימי עסקים.',v:3,r:5},
+    {t:'משלוח חוזר הוא על חשבון הלקוח, אלא אם המוצר הגיע פגום.',v:4,r:1,ans:true},
+    {t:'משלוח רגיל מגיע תוך 3 עד 5 ימי עסקים.',v:5,r:3}
+  ];
+  var by='vec',btns=Array.prototype.slice.call(document.querySelectorAll('#rrPick [data-r]'));
+  function render(){
+    pressed(btns,'data-r',by);var key=by==='vec'?'v':'r';var s=IT.slice().sort(function(a,b){return a[key]-b[key];});
+    var h=$('rrHits');h.replaceChildren();var got=false;
+    s.forEach(function(it,i){var sent=i<3;if(sent&&it.ans)got=true;var li=el('li','hit'+(sent?' sent':''));li.appendChild(el('span','n',String(i+1)));var sp=el('span',null,it.t);if(sent)sp.appendChild(el('span','badge','נשלח למודל'));if(it.ans)sp.appendChild(el('span','badge ans','הקטע שעונה'));li.appendChild(sp);h.appendChild(li);});
+    var st=$('rrStatus');st.className='status '+(got?'ok':'bad');
+    st.textContent=got?'✓ אחרי ה-Reranker, הקטע שעונה על השאלה עלה למקום הראשון.':'✗ בחיפוש בקוסינוס, הקטעים על "החזרה" ו"משלוח" קרובים לשאלה בנושא, אבל הקטע שעונה עליה נמצא במקום הרביעי ולא נשלח.';
+  }
+  btns.forEach(function(b){b.addEventListener('click',function(){by=b.getAttribute('data-r');render();});});
+  render();
+})();
+
+/* tabs: one chapter at a time, routed on the hash */
+(function(){
+  var secs=Array.prototype.slice.call(document.querySelectorAll('section.chapter[id]'));
+  var ids=secs.map(function(s){return s.id;}),tabs=Array.prototype.slice.call(document.querySelectorAll('#tabs a'));
+  var names={};tabs.forEach(function(a){names[a.getAttribute('data-t')]=a.querySelector('span').textContent;});
+  secs.forEach(function(s,i){
+    var nav=el('div','ch-nav');
+    if(i>0){var pa=el('a','prev');pa.href='#'+ids[i-1];pa.appendChild(el('small',null,'הפרק הקודם'));pa.appendChild(document.createTextNode(names[ids[i-1]]||''));nav.appendChild(pa);}
+    if(i<secs.length-1){var na=el('a','next');na.href='#'+ids[i+1];na.appendChild(el('small',null,'הפרק הבא'));na.appendChild(document.createTextNode(names[ids[i+1]]||''));nav.appendChild(na);}
+    s.appendChild(nav);
+  });
+  function show(scroll){
+    var h=(location.hash||'').slice(1);if(ids.indexOf(h)<0)h=ids[0];
+    secs.forEach(function(s){s.hidden=s.id!==h;});
+    tabs.forEach(function(a){if(a.getAttribute('data-t')===h){a.setAttribute('aria-current','page');try{a.scrollIntoView({block:'nearest',inline:'center'});}catch(e){}}else a.removeAttribute('aria-current');});
+    if(scroll)toTop(h);
+  }
+  function toTop(h){
+    var s=document.getElementById(h),t=document.getElementById('tabs');if(!s)return;
+    s.style.scrollMarginTop=(t.offsetHeight+12)+'px';
+    var go=function(){try{s.scrollIntoView({block:'start',behavior:'auto'});}catch(e){s.scrollIntoView(true);}};
+    go();if(window.requestAnimationFrame)requestAnimationFrame(go);
+  }
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('#tabs a, .ch-nav a');if(!a)return;
+    var h=a.getAttribute('href').slice(1);e.preventDefault();
+    if(('#'+h)===location.hash){show(false);toTop(h);}else{location.hash=h;}
+  });
+  window.addEventListener('hashchange',function(){show(true);});
+  show(false);
+})();
+
+})();
+
+</script>
+
+</body>
+</html>
